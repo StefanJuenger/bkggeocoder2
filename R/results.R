@@ -23,10 +23,8 @@ print.GeocodingResults2 <- function(x, n = 10, ...) {
   cat("Geocoded:", strrep(" ", 3), n_place_matched, "/", n_total, "\n")
   
   if (length(scores)) {
-    cat("Mean score:", strrep(" ", 1), round(mean(scores), 3), "\n")
+    cat("Mean score:", strrep(" ", 0), round(mean(scores), 3), "\n")
   }
-  
-  cat("Type:", strrep(" ", 6), attr(x, "type"), "\n")
   
   if (n_unmatched) {
     cat("Unmatched:", strrep(" ", 2), n_unmatched, "address(es)\n")

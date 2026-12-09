@@ -5,7 +5,7 @@
 # don't need any real address data -- they only exercise the surrounding
 # decision logic (does a rebuild happen or not, is a backup made or not).
 
-fake_build <- function(address_data_path, db_path, memory_limit = NULL, threads = NULL) {
+fake_build <- function(address_data_path, db_path, state = NULL, memory_limit = NULL, threads = NULL) {
   dir.create(db_path, recursive = TRUE, showWarnings = FALSE)
   write_version_metadata(
     list(
