@@ -450,21 +450,24 @@ bkg_match_addresses_ddb <- function(
         PARTITION BY sm.\".iid\"
         ORDER BY
           (sm.input_hn_norm = addr2.hn_norm) DESC,
-          abs(TRY_CAST(sm.input_hn_norm AS INT) - TRY_CAST(addr2.hn_norm AS INT)) ASC NULLS LAST,
+          abs(
+            CAST(regexp_extract(sm.input_hn_norm, '[0-9]+', 0) AS INT) -
+              CAST(regexp_extract(addr2.hn_norm, '[0-9]+', 0) AS INT)
+          ) ASC NULLS LAST,
           house_number_score DESC
       ) = 1
     )
     SELECT * FROM hn_match
   ",
-                 nk_street("street"),
-                 nk("house_number_full"),
-                 parquet_sql,
-                 nk_street("street_clean"),
-                 nk("COALESCE(hn_input_key, '')"),
-                 input_tbl,
-                 zip_code, place,
-                 if (!full_places) "AND input.zip_code_matched = addr.zip_code" else "",
-                 if (!full_places) "AND sm.zip_code_out = addr2.zip_code" else ""
+    nk_street("street"),
+    nk("house_number_full"),
+    parquet_sql,
+    nk_street("street_clean"),
+    nk("COALESCE(hn_input_key, '')"),
+    input_tbl,
+    zip_code, place,
+    if (!full_places) "AND input.zip_code_matched = addr.zip_code" else "",
+    if (!full_places) "AND sm.zip_code_out = addr2.zip_code" else ""
   )
 
   geocoded <- tryCatch(
