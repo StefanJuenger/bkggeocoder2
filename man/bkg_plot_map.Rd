@@ -16,7 +16,7 @@ bkg_plot_map(
 )
 }
 \arguments{
-\item{x}{\code{[GeocodingResults]}}
+\item{x}{\code{[GeocodingResults2]}}
 
 \item{color_by}{\code{[character]} Whether points are colored by
 \code{"score"} (continuous, red = low to green = high, the default) or

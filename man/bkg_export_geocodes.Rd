@@ -7,7 +7,7 @@
 bkg_export_geocodes(.data, file, overwrite = TRUE, ...)
 }
 \arguments{
-\item{.data}{\code{[GeocodingResults]}
+\item{.data}{\code{[GeocodingResults2]}
 
 Output of \code{\link[bkggeocoder2]{bkg_geocode_offline}} that should be
 exported.}

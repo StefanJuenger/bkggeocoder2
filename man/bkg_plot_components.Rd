@@ -7,7 +7,7 @@
 bkg_plot_components(x, threshold = NULL, direction = c("below", "above"), ...)
 }
 \arguments{
-\item{x}{\code{[GeocodingResults]}}
+\item{x}{\code{[GeocodingResults2]}}
 
 \item{threshold}{\code{[numeric/NULL]} If given, only rows whose
 overall \code{score} is below (or above, see \code{direction}) this
