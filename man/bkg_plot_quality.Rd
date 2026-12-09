@@ -7,7 +7,7 @@
 bkg_plot_quality(x, categories = NULL, ...)
 }
 \arguments{
-\item{x}{\code{[GeocodingResults]}}
+\item{x}{\code{[GeocodingResults2]}}
 
 \item{categories}{\code{[character/NULL]} If given, restricts the
 plot to these quality tiers (e.g.

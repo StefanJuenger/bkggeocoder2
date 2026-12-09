@@ -39,7 +39,7 @@ make_fake_results <- function(
     sf_df,
     unmatched_places = unmatched_places,
     type = "offline",
-    class = c("GeocodingResults", class(sf_df))
+    class = c("GeocodingResults2", class(sf_df))
   )
 }
 

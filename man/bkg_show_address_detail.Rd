@@ -7,7 +7,7 @@
 bkg_show_address_detail(.data, id_col = NULL)
 }
 \arguments{
-\item{.data}{\code{[GeocodingResults]} Output of
+\item{.data}{\code{[GeocodingResults2]} Output of
 \code{\link{bkg_geocode_offline}}, or any subset of it (e.g. already
 filtered down to a handful of rows you want a closer look at).}
 
