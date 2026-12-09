@@ -41,7 +41,7 @@ print.GeocodingResults2 <- function(x, n = 10, ...) {
   
   if (length(display_cols)) {
     printed_df <- sf::st_drop_geometry(x[seq_len(min(n, n_total)), display_cols])
-    class(printed_df) <- setdiff(class(printed_df), "")
+    class(printed_df) <- setdiff(class(printed_df), "GeocodingResults2")
     print(printed_df, ...)
     if (n_total > n) {
       cat(sprintf("... and %d more rows\n", n_total - n))
