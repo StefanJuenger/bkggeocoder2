@@ -75,6 +75,14 @@
 #' This argument can be useful to account for address quality issues.
 #' Depending on the data source, either place names or zip codes can be
 #' more suitable as blocking keys.
+#' @param full_places \code{[logical]}
+#' 
+#' Whether to use all municipality addresses to geocode. If \code{TRUE},
+#' effectively ignores zip codes, which can be useful if zip codes are
+#' unreliable. If \code{FALSE}, matches both municipality name and zip
+#' code, which can improve performance. Defaults to \code{FALSE}, which
+#' mirrors the behavior of \code{bkggeocoder}.
+#' 
 #' @param verbose \code{[logical]}
 #'
 #' Whether to print informative messages and progress bars during the
