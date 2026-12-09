@@ -9,3 +9,4 @@ bkggeocoder2.Rproj
 .RDataTmp
 inst/doc
 .positai
+*.csv

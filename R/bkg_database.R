@@ -170,6 +170,7 @@ read_version_metadata <- function(path) {
 bkg_build_database_impl <- function(
     address_data_path,
     db_path,
+    state = NULL,
     memory_limit = NULL,
     threads = NULL
 ) {
@@ -657,7 +658,7 @@ bkg_update_database <- function(
   
   dir.create(db_path, recursive = TRUE, showWarnings = FALSE)
   bkg_build_database_impl(
-    address_data_path, db_path,
+    address_data_path, db_path, state = state,
     memory_limit = memory_limit, threads = threads
   )
   
