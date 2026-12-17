@@ -451,8 +451,8 @@ bkg_match_addresses_ddb <- function(
         ORDER BY
           (sm.input_hn_norm = addr2.hn_norm) DESC,
           abs(
-            CAST(regexp_extract(sm.input_hn_norm, '[0-9]+', 0) AS INT) -
-              CAST(regexp_extract(addr2.hn_norm, '[0-9]+', 0) AS INT)
+            abs(TRY_CAST(regexp_extract(sm.input_hn_norm, '[0-9]+', 0) AS INT) -
+              TRY_CAST(regexp_extract(addr2.hn_norm, '[0-9]+', 0) AS INT))
           ) ASC NULLS LAST,
           house_number_score DESC
       ) = 1
