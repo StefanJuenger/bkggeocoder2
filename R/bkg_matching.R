@@ -40,6 +40,32 @@ nk_street <- function(expr) {
   sprintf("regexp_replace(%s, '[^a-z0-9]', '', 'g')", reduced)
 }
 
+# Missing-value helpers ----
+
+# NA or blank strings both count as missing.
+is_blank <- function(x) {
+  is.na(x) | !nzchar(trimws(as.character(x)))
+}
+
+# paste() that skips missing parts instead of printing "NA".
+paste_na <- function(...) {
+  parts <- Filter(Negate(is.null), list(...))
+  parts <- lapply(parts, function(v) {
+    v <- as.character(v)
+    v[is.na(v)] <- ""
+    v
+  })
+  out <- do.call(paste, parts)
+  trimws(gsub(" {2,}", " ", out))
+}
+
+# apply_input_fixes() on the non-missing values only.
+fix_na <- function(x, component) {
+  ok <- !is.na(x)
+  if (any(ok)) x[ok] <- apply_input_fixes(x[ok], component)
+  x
+}
+
 # Step 1: place matching (DuckDB) ----
 
 #' Match data's places and zip codes against the local database (DuckDB)
@@ -80,18 +106,24 @@ bkg_match_places_ddb <- function(
   
   # Prepare input ----
   
-  .data[, zip_code] <- vapply(.data[, zip_code], function(zip) {
-    zip <- as.character(zip)
-    if (nchar(zip) == 4) paste0("0", zip) else zip
+  # Blank values become NA. Columns are forced to character so that an
+  # all-missing column still has a usable type in DuckDB.
+  for (col in c(zip_code, place)) {
+    v <- trimws(as.character(.data[[col]]))
+    v[is_blank(v)] <- NA_character_
+    .data[[col]] <- v
+  }
+  .data[[zip_code]] <- vapply(.data[[zip_code]], function(zip) {
+    if (!is.na(zip) && nchar(zip) == 4) paste0("0", zip) else zip
   }, FUN.VALUE = character(1))
   
   # Matching-key only, applied locally (like Mannheim in
   # bkg_match_addresses_ddb) -- fixes never touch the displayed columns.
-  .data$place_match_key <- apply_input_fixes(.data[[place]], "place")
+  .data$place_match_key <- fix_na(.data[[place]], "place")
   
   # Computed AFTER the leading-zero padding above, so a registered fix
   # can't accidentally skip it.
-  .data$zip_match_key <- apply_input_fixes(.data[, zip_code], "zip_code")
+  .data$zip_match_key <- fix_na(.data[[zip_code]], "zip_code")
   
   if (isTRUE(verbose)) {
     n_places <- nrow(unique(.data[c(
@@ -178,18 +210,24 @@ bkg_match_places_ddb <- function(
         ref.place_full AS place_matched,
         ref.zip_code AS zip_code_matched,
         ref.place_slug,
-        -- Ort similarity: both sides normalized identically via nk_plain()
-        jaro_winkler_similarity(input.place_simple, ref.place_simple) AS place_score,
+        -- Ort similarity: both sides normalized identically via nk_plain().
+        -- A missing input value is neutral (1.0) so that the other
+        -- component decides; rows without any candidate stay NULL.
+        CASE
+          WHEN ref.place_slug IS NULL THEN NULL
+          WHEN input.place_simple IS NULL OR input.place_simple = '' THEN 1.0
+          ELSE jaro_winkler_similarity(input.place_simple, ref.place_simple)
+        END AS place_score,
         -- PLZ similarity: fuzzy, not exact, so a single-digit typo is
         -- penalized rather than filtered out. Uses zip_match_key (post
         -- input fixes), not the raw column.
-        jaro_winkler_similarity(input.zip_match_key, ref.zip_code) AS zip_score,
+        CASE
+          WHEN ref.place_slug IS NULL THEN NULL
+          WHEN input.zip_match_key IS NULL OR input.zip_match_key = '' THEN 1.0
+          ELSE jaro_winkler_similarity(input.zip_match_key, ref.zip_code)
+        END AS zip_score,
         -- kombinierter Score (multiplikativ stabiler)
-        (
-          jaro_winkler_similarity(input.place_simple, ref.place_simple)
-          *
-          jaro_winkler_similarity(input.zip_match_key, ref.zip_code)
-        ) AS total_score
+        (place_score * zip_score) AS total_score
       FROM input
       LEFT JOIN ref
         %s
@@ -657,7 +695,7 @@ bkg_clean_matched_addresses <- function(messy_data, cols, identifiers, verbose) 
     place_score = messy_data$place_score,
     street_score = messy_data$street_score,
     house_number_score = messy_data$house_number_score,
-    address_input = paste(
+    address_input = paste_na(
       messy_data$whole_address_input,
       messy_data[[paste0(zip_code, "_input")]],
       messy_data[[paste0(place, "_input")]]
@@ -672,7 +710,7 @@ bkg_clean_matched_addresses <- function(messy_data, cols, identifiers, verbose) 
     # distinct from BOTH address_input (raw) and address_output (the
     # match). Makes a fix bug visible directly, not just as an
     # unexplained score change.
-    address_cleaned = paste(
+    address_cleaned = paste_na(
       messy_data[[paste0(street, "_cleaned")]],
       if (house_number != "") messy_data[[paste0(house_number, "_cleaned")]],
       messy_data[[paste0(zip_code, "_cleaned")]],

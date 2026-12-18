@@ -25,7 +25,9 @@ bkg_geocode_offline(
 Dataframe containing address data. The dataframe must contain columns
 carrying the street name, house number, zip code and municipality name.
 The corresponding column names or indices can be specified using the
-\code{cols} argument.}
+\code{cols} argument. The zip code or the place name (but not both) may
+be missing for individual rows. Such rows are matched on the available
+component only.}
 
 \item{cols}{\code{[numeric/character]}
 
