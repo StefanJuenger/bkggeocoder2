@@ -106,3 +106,15 @@ spt_create_inspire_ids <- function(
     inspire_ids
   }
 }
+
+
+loadable <- function(x) {
+  suppressWarnings(suppressMessages(requireNamespace(x, quietly = TRUE)))
+}
+
+
+check_loadable <- function(x, reason) {
+  if (!loadable(x)) {
+    cli::cli_abort("Package {.pkg {x}} must be installed to {reason}.")
+  }
+}
