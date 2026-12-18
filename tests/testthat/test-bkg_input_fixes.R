@@ -249,3 +249,35 @@ test_that("apply_input_fixes() runs built-in and custom fixes in registration or
   ))
   expect_equal(apply_input_fixes("x", "place"), "x12")
 })
+
+test_that("split_street_house() splits a trailing house number", {
+  r <- split_street_house("Muster Stra\u00dfe 18")
+  expect_equal(r$street, "Muster Stra\u00dfe")
+  expect_equal(r$house, "18")
+})
+
+test_that("split_street_house() keeps digits inside street names", {
+  r <- split_street_house("Stra\u00dfe des 17. Juni 5")
+  expect_equal(r$street, "Stra\u00dfe des 17. Juni")
+  expect_equal(r$house, "5")
+  r <- split_street_house("Stra\u00dfe des 17. Juni")
+  expect_equal(r$street, "Stra\u00dfe des 17. Juni")
+  expect_true(is.na(r$house))
+})
+
+test_that("split_street_house() handles Mannheim squares", {
+  r <- split_street_house("A 1, 3")
+  expect_equal(r$street, "A 1")
+  expect_equal(r$house, "3")
+  r <- split_street_house("N 5")
+  expect_equal(r$street, "N 5")
+  expect_true(is.na(r$house))
+})
+
+test_that("split_street_house() handles suffixes, ranges and NA", {
+  expect_equal(split_street_house("Hauptstr. 12 a")$house, "12 a")
+  expect_equal(split_street_house("Hauptstr. 12-14")$house, "12-14")
+  expect_equal(split_street_house("Hauptstr.5")$street, "Hauptstr.")
+  r <- split_street_house(c(NA, "Hauptstra\u00dfe"))
+  expect_true(all(is.na(r$house)))
+})

@@ -643,3 +643,46 @@ bkg_trace_input_fix <- function(x, component) {
   
   invisible(cur)
 }
+
+
+#' Split a combined street and house number string
+#'
+#' @description Used when street and house number are passed in a single
+#' column. The house number is a trailing number (optionally with a letter
+#' suffix or a range) at the very end of the string, so digits inside street
+#' names ("Stra\u00dfe des 17. Juni") stay part of the street. Mannheim
+#' squares ("A 1, 3") keep their letter-digit block as street.
+#'
+#' @param x \code{[character]}
+#'
+#' @returns \code{[data.frame]} with columns \code{street} and \code{house}
+#' (\code{NA} if no house number was found).
+#'
+#' @noRd
+split_street_house <- function(x) {
+  x <- trimws(as.character(x))
+  street <- x
+  house <- rep(NA_character_, length(x))
+  
+  sq_re <- "^([A-Ua-u]\\s*\\d{1,2})(?!\\d)(?:\\s*,\\s*|\\s+)?(\\d.*)?$"
+  sq <- !is.na(x) & grepl(sq_re, x, perl = TRUE)
+  street[sq] <- sub(sq_re, "\\1", x[sq], perl = TRUE)
+  hs <- trimws(sub(sq_re, "\\2", x[sq], perl = TRUE))
+  house[sq] <- ifelse(nzchar(hs), hs, NA_character_)
+  
+  hn_re <- paste0(
+    "(?:\\s+|(?<=\\.))\\d+\\s*[a-zA-Z]?",
+    "(?:\\s*[-/\u2013]\\s*\\d+\\s*[a-zA-Z]?)?\\s*$"
+  )
+  m <- regexpr(hn_re, x, perl = TRUE)
+  has <- !sq & !is.na(x) & m > 0
+  street[has] <- trimws(substr(x[has], 1, m[has] - 1))
+  house[has] <- trimws(substring(x[has], m[has]))
+  
+  # Nothing left as street means the whole string was just a number
+  none <- has & !nzchar(street)
+  street[none] <- x[none]
+  house[none] <- NA_character_
+  
+  data.frame(street = street, house = house, stringsAsFactors = FALSE)
+}
