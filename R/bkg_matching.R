@@ -320,6 +320,9 @@ bkg_match_places_ddb <- function(
 #' @param hierarchical_weight Exponent for score dampening.
 #' @param house_number_penalty Penalty subtracted from the house-number
 #' score if the input and matched house number differ.
+#' @param hn_num_decay Score lost per unit of numeric house number distance.
+#' The house number score is the larger of the Jaro-Winkler similarity and
+#' `1 - hn_num_decay * abs(difference)`.
 #' @param con A DuckDB connection object.
 #' @param verbose Whether to print progress.
 #'
@@ -330,6 +333,7 @@ bkg_match_addresses_ddb <- function(
     db_path,
     hierarchical_weight = 0.5,
     house_number_penalty = .05,
+    hn_num_decay = .1,
     full_places = FALSE,
     con,
     verbose
@@ -508,7 +512,13 @@ bkg_match_addresses_ddb <- function(
         addr2.RS,
         addr2.x,
         addr2.y,
-        jaro_winkler_similarity(sm.input_hn_norm, addr2.hn_norm) AS house_number_score
+        GREATEST(
+          jaro_winkler_similarity(sm.input_hn_norm, addr2.hn_norm),
+          COALESCE(GREATEST(0, 1 - %s * abs(
+            TRY_CAST(regexp_extract(sm.input_hn_norm, '[0-9]+', 0) AS INT) -
+            TRY_CAST(regexp_extract(addr2.hn_norm, '[0-9]+', 0) AS INT)
+          )), 0)
+        ) AS house_number_score
       FROM street_match sm
       INNER JOIN addr addr2
         ON sm.place_slug = addr2.place_slug
@@ -519,10 +529,14 @@ bkg_match_addresses_ddb <- function(
         ORDER BY
           (sm.input_hn_norm = addr2.hn_norm) DESC,
           abs(
-            abs(TRY_CAST(regexp_extract(sm.input_hn_norm, '[0-9]+', 0) AS INT) -
-              TRY_CAST(regexp_extract(addr2.hn_norm, '[0-9]+', 0) AS INT))
+            TRY_CAST(regexp_extract(sm.input_hn_norm, '[0-9]+', 0) AS INT) -
+            TRY_CAST(regexp_extract(addr2.hn_norm, '[0-9]+', 0) AS INT)
           ) ASC NULLS LAST,
-          house_number_score DESC
+          house_number_score DESC,
+          TRY_CAST(regexp_extract(addr2.hn_norm, '[0-9]+', 0) AS INT) ASC NULLS LAST,
+          (addr2.hn_norm = regexp_extract(addr2.hn_norm, '[0-9]+', 0)) DESC,
+          addr2.hn_norm ASC,
+          addr2.whole_address ASC
       ) = 1
     )
     SELECT * FROM hn_match
@@ -535,6 +549,7 @@ bkg_match_addresses_ddb <- function(
     input_tbl,
     zip_code, place,
     if (!full_places) "AND input.zip_code_matched = addr.zip_code" else "",
+    format(hn_num_decay, scientific = FALSE),
     if (!full_places) "AND sm.zip_code_out = addr2.zip_code" else ""
   )
 
