@@ -388,9 +388,18 @@ bkg_match_addresses_ddb <- function(
   # Fix Mannheim square addresses (matching-key only), then apply
   # registered input fixes locally -- mirrors the zip_code/place fixes
   # in bkg_match_places_ddb().
+  # Street and house number in one column: split them so the house number
+  # is scored on its own instead of drowning in the street string.
+  split_hn <- house_number == ""
+  if (split_hn) {
+    sp <- split_street_house(matched_data$street_raw)
+    street_key <- sp$street
+  } else {
+    street_key <- matched_data$street_raw
+  }
   street_for_matching <- gsub(
     "^([A-Z])([1-9])$", "\\1 \\2",
-    matched_data$street_raw
+    street_key
   )
   matched_data$street_clean <- apply_input_fixes(street_for_matching, "street")
   
