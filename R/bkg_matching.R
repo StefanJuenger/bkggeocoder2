@@ -51,6 +51,7 @@ bkg_match_places_ddb <- function(
     db_path,
     place_match_quality = 0.85,
     block = list(place = NA, zip = 3),
+    zip_only = FALSE,
     con,
     verbose
 ) {
@@ -117,6 +118,20 @@ bkg_match_places_ddb <- function(
     add = TRUE
   )
   
+  # Zip-only matching: ignore the place name, but only accept zip codes
+  # that belong to exactly one place.
+  zip_filter <- if (zip_only) {
+    sprintf(
+      paste0(
+        "WHERE zip_code IN (SELECT zip_code FROM read_parquet(%s) ",
+        "GROUP BY zip_code HAVING count(DISTINCT place_slug) = 1)"
+      ),
+      DBI::dbQuoteString(con, zip_places_path)
+    )
+  } else {
+    ""
+  }
+  
   # SQL matching (reclin2-like scoring) ----
   # Zip codes are blocked on their first 3 digits rather than joined on
   # exact equality, so a single-digit typo doesn't produce zero
@@ -134,6 +149,7 @@ bkg_match_places_ddb <- function(
         %s AS place_simple,
         zip_code AS zip_code
       FROM read_parquet(%s)
+      %s
     ),
     ref AS (
       SELECT
@@ -196,6 +212,7 @@ bkg_match_places_ddb <- function(
       ) = 1",
     nk_plain("concat(place, ' ', COALESCE(place_add, ''))"),
     DBI::dbQuoteString(con, zip_places_path),
+    zip_filter,
     place_block,
     zip_block,
     nk_plain("place_match_key"),
@@ -216,8 +233,11 @@ bkg_match_places_ddb <- function(
     all.x = TRUE
   )
   
-  result$place_matched_flag <- !is.na(result$total_score) &
-    result$total_score >= place_match_quality
+  result$place_matched_flag <- if (zip_only) {
+    !is.na(result$total_score)
+  } else {
+    !is.na(result$total_score) & result$total_score >= place_match_quality
+  }
   
   unmatched <- result[!result$place_matched_flag,
                       c(zip_code, place)]

@@ -62,27 +62,23 @@
 #'
 #' Penalty subtracted from the house-number score if the input and matched
 #' house number differ. Defaults to \code{0.1}.
-#' @param block \code{[list]}
+#' @param search \code{[character/bkg_search]}
 #' 
-#' Named list that controls blocking strictness. Can consist of two fields
-#' \code{place} and \code{zip} with integer values relating to the number of
-#' leading characters used as blocking keys. For example,
-#' \code{list(place = 3, zip = 1)} uses the first three characters of the
-#' place name and the first character of the zip code as blocking keys.
-#' If a value is \code{NA}, the key is not used for blocking. The default is
-#' to use the first three digits of the zip code for blocking.
+#' How place names and zip codes are used to find candidate addresses.
+#' Can be an object created by \code{\link{bkg_search}} or an object
+#' that can be parsed by \code{\link{bkg_search}}.
 #' 
-#' This argument can be useful to account for address quality issues.
-#' Depending on the data source, either place names or zip codes can be
-#' more suitable as blocking keys.
-#' @param full_places \code{[logical]}
-#' 
-#' Whether to use all municipality addresses to geocode. If \code{TRUE},
-#' effectively ignores zip codes, which can be useful if zip codes are
-#' unreliable. If \code{FALSE}, matches both municipality name and zip
-#' code, which can improve performance. Defaults to \code{FALSE}, which
-#' mirrors the behavior of \code{bkggeocoder}.
-#' 
+#' \code{"auto"} (default) works in tiers and only moves on for rows that
+#' could not be matched: (1) place name and zip code together, (2) place name
+#' only, which helps if the zip code is wrong, and (3) zip code only, which
+#' helps if the place name is wrong (only zip codes belonging to a single
+#' place are used). Street matching then runs within the matched zip code
+#' and, if that fails, within the entire place. \code{"strict"} only uses
+#' tier 1 and searches streets within the matched zip code. \code{"place"}
+#' matches on the place name only and searches the entire place, ignoring zip
+#' codes. For full control, pass a custom plan created with
+#' \code{\link{bkg_search}} and \code{\link{bkg_tier}}. The tier that
+#' produced each result is recorded in the column \code{match_tier}.
 #' @param verbose \code{[logical]}
 #'
 #' Whether to print informative messages and progress bars during the
@@ -93,7 +89,9 @@
 #' geocoding result with score columns (\code{score}, \code{place_score},
 #' \code{street_score}, \code{house_number_score}) and matched address
 #' components. Rows where the place could not be matched have \code{NA}
-#' scores and empty geometries. A summary of unmatched places is available
+#' scores and empty geometries. The column \code{match_tier} states which
+#' matching tier succeeded (\code{"zip+place"}, \code{"place"} or
+#' \code{"zip"}) and \code{fail_reason} why a row could not be matched. A summary of unmatched places is available
 #' via \code{attr(result, "unmatched_places")}. Please note that original
 #' columns retrieve the suffix \code{"_input"}.
 #'
@@ -134,8 +132,7 @@ bkg_geocode_offline <- function(
     place_match_quality = 0.8,
     hierarchical_weight = 0.5,
     house_number_penalty = 0.1,
-    block = list(place = NA, zip = 3),
-    full_places = FALSE,
+    search = bkg_search("auto"),
     verbose = TRUE
 ) {
   
@@ -157,6 +154,8 @@ bkg_geocode_offline <- function(
       " " = "{.code bkg_update_database(address_data_path = \"path/to/raw/csvs\")}"
     ))
   }
+  
+  plan <- bkg_search(search)
   
   if (place_match_quality > 1 || place_match_quality < 0) {
     cli::cli_abort("{.var place_match_quality} needs to be a value between 0 and 1.")
@@ -191,34 +190,78 @@ bkg_geocode_offline <- function(
   con <- suppressMessages(DBI::dbConnect(duckdb::duckdb()))
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
   
-  place_result <- bkg_match_places_ddb(
-    .data[c(".iid", cols)],
-    cols = cols,
-    db_path = db_path,
-    place_match_quality = place_match_quality,
-    block = block,
-    con = con,
-    verbose = verbose
-  )
-  
-  unmatched_places <- attr(place_result, "unmatched_places")
-  matched_rows <- place_result[place_result$place_matched_flag, ]
-  unmatched_rows <- place_result[!place_result$place_matched_flag, ]
-  
-  if (isTRUE(verbose)) {
-    cli::cli_h2("Geocoding input data")
+  addr <- function(d, full) {
+    bkg_match_addresses_ddb(
+      d,
+      cols = cols,
+      db_path = db_path,
+      hierarchical_weight = hierarchical_weight,
+      house_number_penalty = house_number_penalty,
+      full_places = full,
+      con = con,
+      verbose = verbose
+    )
   }
   
-  messy_geocoded_data <- bkg_match_addresses_ddb(
-    matched_rows,
-    cols = cols,
-    db_path = db_path,
-    hierarchical_weight = hierarchical_weight,
-    house_number_penalty = house_number_penalty,
-    full_places = full_places,
-    con = con,
-    verbose = verbose
-  )
+  todo <- .data[c(".iid", cols)]
+  geo <- list()
+  tier_map <- list()
+  unmatched_rows <- NULL
+  unmatched_places <- NULL
+  last_matched <- NULL
+  
+  for (tr in plan) {
+    if (!nrow(todo)) break
+    if (isTRUE(verbose) && length(geo) + length(tier_map) > 0) {
+      cli::cli_h2("Retrying {nrow(todo)} row{?s} (tier: {tr$name})")
+    }
+    
+    place_result <- bkg_match_places_ddb(
+      todo,
+      cols = cols,
+      db_path = db_path,
+      place_match_quality = place_match_quality,
+      block = list(place = tr$place, zip = tr$zip),
+      zip_only = tr$zip_only,
+      con = con,
+      verbose = verbose
+    )
+    ok <- place_result$place_matched_flag
+    unmatched_rows <- place_result[!ok, ]
+    unmatched_places <- attr(place_result, "unmatched_places")
+    todo <- todo[todo$.iid %in% unmatched_rows$.iid, ]
+    last_matched <- place_result[ok, ]
+    if (!any(ok)) next
+    
+    if (isTRUE(verbose)) cli::cli_h2("Geocoding input data")
+    g <- addr(last_matched, tr$street_search == "place")
+    tier <- rep(tr$name, nrow(g))
+    
+    # Street not found in the matched zip: retry within the entire place
+    miss <- is.na(g$RS)
+    if (tr$street_search == "zip_then_place" && any(miss)) {
+      g2 <- addr(last_matched[last_matched$.iid %in% g$.iid[miss], ], TRUE)
+      g <- rbind(g[!miss, ], g2)
+      tier <- c(tier[!miss], rep("place", nrow(g2)))
+    }
+    
+    geo[[length(geo) + 1]] <- g
+    tier_map[[length(tier_map) + 1]] <- data.frame(
+      .iid = g$.iid, tier = ifelse(is.na(g$RS), NA_character_, tier)
+    )
+  }
+  
+  if (!length(geo)) {
+    # Nothing matched: yields the empty result structure
+    messy_geocoded_data <- addr(last_matched[0, ], FALSE)
+  } else {
+    messy_geocoded_data <- do.call(rbind, geo)
+  }
+  tier_map <- if (length(tier_map)) {
+    do.call(rbind, tier_map)
+  } else {
+    data.frame(.iid = numeric(0), tier = character(0))
+  }
   
   # Data Cleaning ----
   cleaned_data <- bkg_clean_matched_addresses(
@@ -229,7 +272,7 @@ bkg_geocode_offline <- function(
   )
   
   # Merge geocoded rows with unmatched rows (NA scores/geometry) ----
-  if (nrow(unmatched_rows)) {
+  if (!is.null(unmatched_rows) && nrow(unmatched_rows)) {
     empty_sf <- cleaned_data[0, ]
     unmatched_sf <- unmatched_rows[, ".iid", drop = FALSE]
     
@@ -270,11 +313,13 @@ bkg_geocode_offline <- function(
     cleaned_data <- rbind(cleaned_data, unmatched_sf[, names(cleaned_data)])
   }
   
+  cleaned_data$match_tier <- tier_map$tier[match(cleaned_data$.iid, tier_map$.iid)]
   cleaned_data$fail_reason <- ifelse(
     cleaned_data$.iid %in% unmatched_rows$.iid,
     "place not matched",
     ifelse(is.na(cleaned_data$RS), "street not matched", NA_character_)
   )
+  cleaned_data <- move_column(cleaned_data, "match_tier", before = "source")
   cleaned_data <- move_column(cleaned_data, "fail_reason", before = "source")
   
   if (isTRUE(join_with_original)) {

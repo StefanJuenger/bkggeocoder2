@@ -15,8 +15,7 @@ bkg_geocode_offline(
   place_match_quality = 0.8,
   hierarchical_weight = 0.5,
   house_number_penalty = 0.1,
-  block = list(place = NA, zip = 3),
-  full_places = FALSE,
+  search = bkg_search("auto"),
   verbose = TRUE
 )
 }
@@ -83,27 +82,23 @@ while higher values penalize them more strongly. Defaults to \code{0.5}.}
 Penalty subtracted from the house-number score if the input and matched
 house number differ. Defaults to \code{0.1}.}
 
-\item{block}{\code{[list]}
+\item{search}{\code{[character/bkg_search]}
 
-Named list that controls blocking strictness. Can consist of two fields
-\code{place} and \code{zip} with integer values relating to the number of
-leading characters used as blocking keys. For example,
-\code{list(place = 3, zip = 1)} uses the first three characters of the
-place name and the first character of the zip code as blocking keys.
-If a value is \code{NA}, the key is not used for blocking. The default is
-to use the first three digits of the zip code for blocking.
+How place names and zip codes are used to find candidate addresses.
+Can be an object created by \code{\link{bkg_search}} or an object
+that can be parsed by \code{\link{bkg_search}}.
 
-This argument can be useful to account for address quality issues.
-Depending on the data source, either place names or zip codes can be
-more suitable as blocking keys.}
-
-\item{full_places}{\code{[logical]}
-
-Whether to use all municipality addresses to geocode. If \code{TRUE},
-effectively ignores zip codes, which can be useful if zip codes are
-unreliable. If \code{FALSE}, matches both municipality name and zip
-code, which can improve performance. Defaults to \code{FALSE}, which
-mirrors the behavior of \code{bkggeocoder}.}
+\code{"auto"} (default) works in tiers and only moves on for rows that
+could not be matched: (1) place name and zip code together, (2) place name
+only, which helps if the zip code is wrong, and (3) zip code only, which
+helps if the place name is wrong (only zip codes belonging to a single
+place are used). Street matching then runs within the matched zip code
+and, if that fails, within the entire place. \code{"strict"} only uses
+tier 1 and searches streets within the matched zip code. \code{"place"}
+matches on the place name only and searches the entire place, ignoring zip
+codes. For full control, pass a custom plan created with
+\code{\link{bkg_search}} and \code{\link{bkg_tier}}. The tier that
+produced each result is recorded in the column \code{match_tier}.}
 
 \item{verbose}{\code{[logical]}
 
@@ -116,7 +111,9 @@ with the same number of rows as the input data. Each row contains the
 geocoding result with score columns (\code{score}, \code{place_score},
 \code{street_score}, \code{house_number_score}) and matched address
 components. Rows where the place could not be matched have \code{NA}
-scores and empty geometries. A summary of unmatched places is available
+scores and empty geometries. The column \code{match_tier} states which
+matching tier succeeded (\code{"zip+place"}, \code{"place"} or
+\code{"zip"}) and \code{fail_reason} why a row could not be matched. A summary of unmatched places is available
 via \code{attr(result, "unmatched_places")}. Please note that original
 columns retrieve the suffix \code{"_input"}.
 }
