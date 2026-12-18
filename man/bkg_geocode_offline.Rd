@@ -15,6 +15,7 @@ bkg_geocode_offline(
   place_match_quality = 0.8,
   hierarchical_weight = 0.5,
   house_number_penalty = 0.1,
+  house_number_decay = 0.02,
   search = bkg_search("auto"),
   verbose = TRUE
 )
@@ -82,7 +83,15 @@ while higher values penalize them more strongly. Defaults to \code{0.5}.}
 \item{house_number_penalty}{\code{[numeric]}
 
 Penalty subtracted from the house-number score if the input and matched
-house number differ. Defaults to \code{0.1}.}
+house number differ and no numeric distance was scored (for example
+when a house number is not numeric or differs only by its suffix). Defaults to \code{0.1}.}
+
+\item{house_number_decay}{\code{[numeric]}
+
+Score lost per unit of numeric distance between the input and matched
+house number. The house-number score is the larger of the string similarity
+and \code{1 - house_number_decay * abs(difference)}. Defaults to
+\code{0.02}.}
 
 \item{search}{\code{[character/bkg_search]}
 

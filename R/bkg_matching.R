@@ -512,12 +512,13 @@ bkg_match_addresses_ddb <- function(
         addr2.RS,
         addr2.x,
         addr2.y,
+        abs(
+          TRY_CAST(regexp_extract(sm.input_hn_norm, '[0-9]+', 0) AS INT) -
+          TRY_CAST(regexp_extract(addr2.hn_norm, '[0-9]+', 0) AS INT)
+        ) AS hn_diff,
         GREATEST(
           jaro_winkler_similarity(sm.input_hn_norm, addr2.hn_norm),
-          COALESCE(GREATEST(0, 1 - %s * abs(
-            TRY_CAST(regexp_extract(sm.input_hn_norm, '[0-9]+', 0) AS INT) -
-            TRY_CAST(regexp_extract(addr2.hn_norm, '[0-9]+', 0) AS INT)
-          )), 0)
+          CASE WHEN hn_diff > 0 THEN GREATEST(0, 1 - %s * hn_diff) ELSE 0 END
         ) AS house_number_score
       FROM street_match sm
       INNER JOIN addr addr2
@@ -528,10 +529,7 @@ bkg_match_addresses_ddb <- function(
         PARTITION BY sm.\".iid\"
         ORDER BY
           (sm.input_hn_norm = addr2.hn_norm) DESC,
-          abs(
-            TRY_CAST(regexp_extract(sm.input_hn_norm, '[0-9]+', 0) AS INT) -
-            TRY_CAST(regexp_extract(addr2.hn_norm, '[0-9]+', 0) AS INT)
-          ) ASC NULLS LAST,
+          hn_diff ASC NULLS LAST,
           house_number_score DESC,
           TRY_CAST(regexp_extract(addr2.hn_norm, '[0-9]+', 0) AS INT) ASC NULLS LAST,
           (addr2.hn_norm = regexp_extract(addr2.hn_norm, '[0-9]+', 0)) DESC,
@@ -580,6 +578,8 @@ bkg_match_addresses_ddb <- function(
   # matched "13") as a mismatch.
   mismatch <- geocoded$hn_input_key != geocoded$hn_out
   mismatch[is.na(mismatch)] <- FALSE
+  # No penalty when the numeric distance (decay) already scored the mismatch.
+  mismatch <- mismatch & !(geocoded$hn_diff > 0 & !is.na(geocoded$hn_diff))
   geocoded$house_number_score[mismatch] <-
     geocoded$house_number_score[mismatch] - house_number_penalty
   

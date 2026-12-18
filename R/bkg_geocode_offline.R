@@ -63,7 +63,14 @@
 #' @param house_number_penalty \code{[numeric]}
 #'
 #' Penalty subtracted from the house-number score if the input and matched
-#' house number differ. Defaults to \code{0.1}.
+#' house number differ and no numeric distance was scored (for example
+#' when a house number is not numeric or differs only by its suffix). Defaults to \code{0.1}.
+#' @param house_number_decay \code{[numeric]}
+#'
+#' Score lost per unit of numeric distance between the input and matched
+#' house number. The house-number score is the larger of the string similarity
+#' and \code{1 - house_number_decay * abs(difference)}. Defaults to
+#' \code{0.02}.
 #' @param search \code{[character/bkg_search]}
 #' 
 #' How place names and zip codes are used to find candidate addresses.
@@ -134,6 +141,7 @@ bkg_geocode_offline <- function(
     place_match_quality = 0.8,
     hierarchical_weight = 0.5,
     house_number_penalty = 0.1,
+    house_number_decay = 0.02,
     search = bkg_search("auto"),
     verbose = TRUE
 ) {
@@ -199,6 +207,7 @@ bkg_geocode_offline <- function(
       db_path = db_path,
       hierarchical_weight = hierarchical_weight,
       house_number_penalty = house_number_penalty,
+      hn_num_decay = house_number_decay,
       full_places = full,
       con = con,
       verbose = verbose
