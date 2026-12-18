@@ -106,3 +106,42 @@ spt_create_inspire_ids <- function(
     inspire_ids
   }
 }
+
+
+move_column <- function(df, col, before = NULL, after = NULL) {
+  if (!col %in% names(df)) return(df)
+  if (!is.null(after) && identical(col, after)) return(df)
+  others <- setdiff(names(df), col)
+
+  if (!is.null(before)) {
+    before_idx <- match(before, names(df))
+    if (is.na(before_idx)) {
+      stop("`before` must be an existing column: ", after)
+    }
+    pos <- match(before, others)
+    new_order <- append(others, col, after = pos - 1)
+  } else if (!is.null(after)) {
+    after_idx <- match(after, names(df))
+    if (is.na(after_idx)) {
+      stop("`after` must be an existing column: ", after)
+    }
+    pos <- match(after, others)
+    new_order <- append(others, col, after = pos)
+  } else {
+    new_order <- c(col, others)
+  }
+
+  df[, new_order]
+}
+
+
+loadable <- function(x) {
+  suppressWarnings(suppressMessages(requireNamespace(x, quietly = TRUE)))
+}
+
+
+check_loadable <- function(x, reason) {
+  if (!loadable(x)) {
+    cli::cli_abort("Package {.pkg {x}} must be installed to {reason}.")
+  }
+}
