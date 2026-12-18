@@ -182,6 +182,7 @@ bkg_match_places_ddb <- function(
         place_slug,
         trim(concat(place, ' ', COALESCE(place_add, ''))) AS place_full,
         %s AS place_simple,
+        %s AS place_bare,
         zip_code AS zip_code
       FROM read_parquet(%s)
       %s
@@ -219,7 +220,10 @@ bkg_match_places_ddb <- function(
         CASE
           WHEN ref.place_slug IS NULL THEN NULL
           WHEN input.place_simple IS NULL OR input.place_simple = '' THEN 1.0
-          ELSE jaro_winkler_similarity(input.place_simple, ref.place_simple)
+          ELSE GREATEST(
+            jaro_winkler_similarity(input.place_simple, ref.place_simple),
+            jaro_winkler_similarity(input.place_simple, ref.place_bare)
+          )
         END AS place_score,
         -- PLZ similarity: fuzzy, not exact, so a single-digit typo is
         -- penalized rather than filtered out. Uses zip_match_key (post
@@ -253,6 +257,7 @@ bkg_match_places_ddb <- function(
           place_matched
       ) = 1",
     nk_plain("concat(place, ' ', COALESCE(place_add, ''))"),
+    nk_plain("place"),
     DBI::dbQuoteString(con, zip_places_path),
     zip_filter,
     place_block,
