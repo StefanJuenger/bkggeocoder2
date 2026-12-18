@@ -164,6 +164,9 @@ bkg_match_places_ddb <- function(
     ""
   }
   
+  # Place-only tiers do not score the zip code
+  ignore_zip <- if (is.na(zip_block_spec) && !zip_only) "TRUE" else "FALSE"
+  
   # SQL matching (reclin2-like scoring) ----
   # Zip codes are blocked on their first 3 digits rather than joined on
   # exact equality, so a single-digit typo doesn't produce zero
@@ -223,6 +226,7 @@ bkg_match_places_ddb <- function(
         -- input fixes), not the raw column.
         CASE
           WHEN ref.place_slug IS NULL THEN NULL
+          WHEN %s THEN 1.0
           WHEN input.zip_match_key IS NULL OR input.zip_match_key = '' THEN 1.0
           ELSE jaro_winkler_similarity(input.zip_match_key, ref.zip_code)
         END AS zip_score,
@@ -257,6 +261,7 @@ bkg_match_places_ddb <- function(
     input_tbl,
     place_block,
     zip_block,
+    ignore_zip,
     join_spec
   )
 
