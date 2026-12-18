@@ -150,19 +150,10 @@ bkg_match_places_ddb <- function(
     add = TRUE
   )
   
-  # Zip-only matching: ignore the place name, but only accept zip codes
-  # that belong to exactly one place.
-  zip_filter <- if (zip_only) {
-    sprintf(
-      paste0(
-        "WHERE zip_code IN (SELECT zip_code FROM read_parquet(%s) ",
-        "GROUP BY zip_code HAVING count(DISTINCT place_slug) = 1)"
-      ),
-      DBI::dbQuoteString(con, zip_places_path)
-    )
-  } else {
-    ""
-  }
+  # Zip-only matching ignores the place name. A zip code shared by several
+  # places keeps one candidate row per place, the street decides later.
+  zip_filter <- ""
+  part_by <- if (zip_only) "\".iid\", place_slug" else "\".iid\""
   
   # Place-only tiers do not score the zip code
   ignore_zip <- if (is.na(zip_block_spec) && !zip_only) "TRUE" else "FALSE"
@@ -243,7 +234,7 @@ bkg_match_places_ddb <- function(
     SELECT *
     FROM scored
       QUALIFY ROW_NUMBER() OVER (
-        PARTITION BY \".iid\"
+        PARTITION BY %s
         ORDER BY
           -- An exact zip match (zip_score = 1.0) with a plausible place
           -- score (>= 0.6) always wins over a fuzzy-zip candidate,
@@ -267,7 +258,8 @@ bkg_match_places_ddb <- function(
     place_block,
     zip_block,
     ignore_zip,
-    join_spec
+    join_spec,
+    part_by
   )
 
   matched <- DBI::dbGetQuery(con, sql)
@@ -294,7 +286,7 @@ bkg_match_places_ddb <- function(
   if (isTRUE(verbose)) {
     cli::cli_progress_done()
     
-    n_matched <- sum(result$place_matched_flag)
+    n_matched <- length(unique(result$.iid[result$place_matched_flag]))
     
     cli::cli_inform(
       "{.val {n_matched}} / {.val {nrow(.data)}} places matched."
@@ -416,6 +408,8 @@ bkg_match_addresses_ddb <- function(
   # displayed value (house_number_input).
   if (house_number %in% colnames(matched_data)) {
     matched_data$hn_input <- as.character(matched_data[[house_number]])
+  } else if (split_hn) {
+    matched_data$hn_input <- sp$house
   } else {
     matched_data$hn_input <- NA_character_
   }
@@ -585,16 +579,13 @@ bkg_match_addresses_ddb <- function(
   
   geocoded$house_number_score[geocoded$house_number_score < 0] <- 0
   
-  # No separate house number column: the score is not applicable.
+  # No house number given or detected: the score is not applicable.
   if (house_number == "") {
-    geocoded$house_number_score <- rep(NA_real_, nrow(geocoded))
+    geocoded$house_number_score[is.na(geocoded$hn_input)] <- NA_real_
   }
   
-  hn_part <- if (house_number == "") {
-    1
-  } else {
-    pmax(geocoded$house_number_score, 0.5)^hierarchical_weight
-  }
+  hn_part <- pmax(geocoded$house_number_score, 0.5)^hierarchical_weight
+  hn_part[is.na(hn_part)] <- 1
   geocoded$score <-
     pmax(geocoded$place_score, 0.5)^hierarchical_weight *
     pmax(geocoded$street_score, 0.5)^hierarchical_weight *
@@ -639,7 +630,7 @@ bkg_match_addresses_ddb <- function(
   
   # Merge back with input to keep .iid alignment ----
   result <- merge(
-    matched_data[, ".iid", drop = FALSE],
+    unique(matched_data[, ".iid", drop = FALSE]),
     result,
     by = ".iid",
     all.x = TRUE
@@ -669,7 +660,7 @@ bkg_match_addresses_ddb <- function(
   if (isTRUE(verbose)) {
     if (!n_geocoded) {
       cli::cli_warn("No address could be geocoded. Check your input!")
-    } else if (n_geocoded == nrow(matched_data)) {
+    } else if (n_geocoded == length(unique(matched_data$.iid))) {
       cli::cli_alert_success("All place-matched addresses could be geocoded.")
     } else {
       cli::cli_alert_info(paste(
