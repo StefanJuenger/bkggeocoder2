@@ -502,10 +502,20 @@ bkg_match_addresses_ddb <- function(
   
   geocoded$house_number_score[geocoded$house_number_score < 0] <- 0
   
+  # No separate house number column: the score is not applicable.
+  if (house_number == "") {
+    geocoded$house_number_score <- rep(NA_real_, nrow(geocoded))
+  }
+  
+  hn_part <- if (house_number == "") {
+    1
+  } else {
+    pmax(geocoded$house_number_score, 0.5)^hierarchical_weight
+  }
   geocoded$score <-
     pmax(geocoded$place_score, 0.5)^hierarchical_weight *
     pmax(geocoded$street_score, 0.5)^hierarchical_weight *
-    pmax(geocoded$house_number_score, 0.5)^hierarchical_weight
+    hn_part
   
   # Build result with .x/.y column names that bkg_clean_matched_addresses expects
   result <- data.frame(

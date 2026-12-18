@@ -106,15 +106,17 @@
   place_score <- .data$place_score
   street_score <- .data$street_score
   house_number_score <- .data$house_number_score
+  # NA means not applicable (no separate house number input)
+  hn_na <- is.na(house_number_score)
   
   mask <- switch(
     rule,
     perfect = place_score >= th$perfect_place &
       street_score >= th$perfect_street &
-      house_number_score >= th$perfect_house_number,
+      (hn_na | house_number_score >= th$perfect_house_number),
     semi_perfect = place_score >= th$semi_place &
       street_score >= th$semi_street &
-      house_number_score >= th$semi_house_number,
+      (hn_na | house_number_score >= th$semi_house_number),
     wrong_house_number = place_score >= th$semi_place &
       street_score >= th$wrong_hn_street &
       house_number_score < th$wrong_hn_house_number,

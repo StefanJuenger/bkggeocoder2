@@ -302,6 +302,9 @@ bkg_plot_components <- function(x, threshold = NULL, direction = c("below", "abo
     "House number" = "house_number_score"
   )
   available <- component_cols[component_cols %in% names(x)]
+  available <- available[vapply(
+    available, function(v) any(!is.na(x[[v]])), logical(1)
+  )]
   
   if (!length(available) || !nrow(x)) {
     cli::cli_warn("No component scores to plot.")
