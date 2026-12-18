@@ -562,6 +562,25 @@ bkg_match_addresses_ddb <- function(
     all.x = TRUE
   )
   
+  # Rows dropped by the inner joins keep their input columns
+  i <- match(result$.iid, matched_data$.iid)
+  fill <- function(col, val) {
+    if (is.null(val)) return(invisible())
+    na <- is.na(result[[col]])
+    result[[col]][na] <<- as.character(val[i][na])
+  }
+  fill("whole_address.x", matched_data$whole_address_in)
+  fill(paste0(street, ".x"), matched_data$street_raw)
+  fill(paste0(street, ".cleaned"), matched_data$street_clean)
+  if (house_number != "") {
+    fill(paste0(house_number, ".x"), matched_data$hn_input)
+    fill(paste0(house_number, ".cleaned"), matched_data$hn_input_key)
+  }
+  fill(paste0(zip_code, ".x"), matched_data[[zip_code]])
+  fill(paste0(zip_code, ".cleaned"), matched_data$zip_match_key)
+  fill(paste0(place, ".x"), matched_data[[place]])
+  fill(paste0(place, ".cleaned"), matched_data$place_match_key)
+  
   n_geocoded <- sum(!is.na(result$RS))
   
   if (isTRUE(verbose)) {

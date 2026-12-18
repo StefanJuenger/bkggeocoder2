@@ -237,6 +237,28 @@ bkg_geocode_offline <- function(
       unmatched_sf[[col]] <- NA
     }
     
+    # Keep the input so failed rows can be identified
+    raw <- .data[match(unmatched_sf$.iid, .data$.iid), ]
+    chr <- function(v) as.character(trimws(v))
+    st <- chr(raw[[cols[1]]])
+    hn <- if (length(cols) == 4) chr(raw[[cols[2]]])
+    zp <- chr(raw[[cols[length(cols) - 1]]])
+    pl <- chr(raw[[cols[length(cols)]]])
+    set <- function(col, val) {
+      if (col %in% names(unmatched_sf) && !is.null(val)) {
+        unmatched_sf[[col]] <<- val
+      }
+    }
+    set("address_input", paste(trimws(paste(st, hn)), zp, pl))
+    set("street_input", st)
+    set("house_number_input", hn)
+    set("zip_code_input", zp)
+    set("place_input", pl)
+    pk <- unmatched_rows$place_match_key
+    zk <- unmatched_rows$zip_match_key
+    set("zip_code_cleaned", zk)
+    set("place_cleaned", pk)
+    
     unmatched_sf <- sf::st_as_sf(
       unmatched_sf,
       geometry = sf::st_sfc(
@@ -247,6 +269,13 @@ bkg_geocode_offline <- function(
     
     cleaned_data <- rbind(cleaned_data, unmatched_sf[, names(cleaned_data)])
   }
+  
+  cleaned_data$fail_reason <- ifelse(
+    cleaned_data$.iid %in% unmatched_rows$.iid,
+    "place not matched",
+    ifelse(is.na(cleaned_data$RS), "street not matched", NA_character_)
+  )
+  cleaned_data <- move_column(cleaned_data, "fail_reason", before = "source")
   
   if (isTRUE(join_with_original)) {
     # suffixes handles the rare case of a user column colliding with an
