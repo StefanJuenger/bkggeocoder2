@@ -481,7 +481,12 @@ bkg_add_input_fix <- function(street = NULL, house_number = NULL,
     }
     
     new_fns <- lapply(component_fixes, function(x) {
-      as_function(x, env = rlang::empty_env(), arg = deparse1(x), call = NULL)
+      rlang::as_function(
+        x,
+        env = rlang::empty_env(),
+        arg = deparse1(x),
+        call = NULL
+      )
     })
     
     # Building the new list in one assignment (rather than appending one
