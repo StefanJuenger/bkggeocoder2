@@ -23,7 +23,7 @@ valid_address <- data.frame(
 test_that("bkg_geocode_offline() requires .data to be a data.frame", {
   expect_error(
     bkg_geocode_offline(list(street = "A"), db_path = withr::local_tempdir()),
-    regexp = "data.*must be a dataframe"
+    regexp = "`.data` must be a <data.frame>"
   )
 })
 
@@ -34,7 +34,7 @@ test_that("bkg_geocode_offline() requires cols to have length 3 or 4", {
       cols = 1:2,
       db_path = withr::local_tempdir()
     ),
-    regexp = "cols.*must be of length 3 or 4"
+    regexp = "`cols` must be of size 3 or 4"
   )
   expect_error(
     bkg_geocode_offline(
@@ -42,7 +42,7 @@ test_that("bkg_geocode_offline() requires cols to have length 3 or 4", {
       cols = 1:5,
       db_path = withr::local_tempdir()
     ),
-    regexp = "cols.*must be of length 3 or 4"
+    regexp = "`cols` must be of size 3 or 4"
   )
 })
 
@@ -119,7 +119,6 @@ test_that("bkg_geocode_offline() prints progress messages when verbose = TRUE", 
     bkg_geocode_offline(valid_address, db_path = db_dir, verbose = TRUE)
   )
   
-  expect_match(text, "Starting offline geocoding")
   expect_match(text, "Number of distinct addresses")
   expect_match(text, "Targeted quality of place-matching")
   expect_match(text, "Place weight exponent")

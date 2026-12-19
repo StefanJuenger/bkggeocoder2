@@ -194,46 +194,6 @@ bkg_reset_input_fixes <- function(component = NULL) {
   invisible(NULL)
 }
 
-#' Convert a fix specification into a plain function
-#'
-#' @description Lets \code{\link{bkg_add_input_fix}} accept the more
-#' compact one-sided formula syntax familiar from packages like purrr or
-#' dplyr (e.g. \code{~ trimws(.x)}) as an alternative to spelling out
-#' \code{function(x) trimws(x)} in full -- most useful when registering
-#' several fixes for the same component at once, where the boilerplate of
-#' repeating \code{function(x) ...} for each one adds up. Both \code{.x}
-#' and \code{x} are available inside the formula as the placeholder for
-#' the raw input; plain functions pass through unchanged.
-#'
-#' @param fix \code{[function/formula]}
-#'
-#' @returns \code{[function]}
-#'
-#' @noRd
-as_fix_function <- function(fix) {
-  if (is.function(fix)) {
-    return(fix)
-  }
-  
-  if (inherits(fix, "formula")) {
-    if (length(fix) != 2) {
-      cli::cli_abort(paste(
-        "Formula fixes must be one-sided, e.g. {.code ~ trimws(.x)}",
-        "-- not {.code lhs ~ rhs}."
-      ))
-    }
-    expr <- fix[[2]]
-    env <- environment(fix)
-    return(function(.x) {
-      eval(expr, envir = list(.x = .x, x = .x), enclos = env)
-    })
-  }
-  
-  cli::cli_abort(paste(
-    "Each fix must be a function or a one-sided formula",
-    "(e.g. {.code ~ trimws(.x)})."
-  ))
-}
 
 #' Remove one or several patterns from an address component
 #'
@@ -520,7 +480,9 @@ bkg_add_input_fix <- function(street = NULL, house_number = NULL,
       .bkg_input_fixes[[component]] <- .bkg_default_input_fixes()[[component]]
     }
     
-    new_fns <- lapply(component_fixes, as_fix_function)
+    new_fns <- lapply(component_fixes, function(x) {
+      as_function(x, env = rlang::empty_env(), arg = deparse1(x), call = NULL)
+    })
     
     # Building the new list in one assignment (rather than appending one
     # fix at a time in a loop) keeps the given order intact for
@@ -562,7 +524,7 @@ bkg_add_input_fix <- function(street = NULL, house_number = NULL,
     }
     
     for (component in intersect(names(fixes), names(example))) {
-      cli::cli_h3("Trace for {.val {component}}")
+      cli("Trace for {.val {component}}", type = "h3")
       bkg_trace_input_fix(example[[component]], component)
     }
   }
@@ -623,7 +585,7 @@ bkg_trace_input_fix <- function(x, component) {
   fixes <- .bkg_input_fixes[[component]]
   
   if (!length(fixes)) {
-    cli::cli_inform("No fixes registered for {.val {component}}.")
+    cli("No fixes registered for {.val {component}}.")
     return(invisible(x))
   }
   
@@ -633,11 +595,11 @@ bkg_trace_input_fix <- function(x, component) {
   fix_names[unnamed] <- paste0("custom fix #", seq_along(fixes))[unnamed]
   
   cur <- x
-  cli::cli_inform("Start: {.val {cur}}")
+  cli("Start: {.val {cur}}")
   for (i in seq_along(fixes)) {
     new <- fixes[[i]](cur)
     note <- if (identical(new, cur)) " (no change)" else ""
-    cli::cli_inform("{i}. {fix_names[i]}: {.val {cur}} -> {.val {new}}{note}")
+    cli("{i}. {fix_names[i]}: {.val {cur}} -> {.val {new}}{note}")
     cur <- new
   }
   

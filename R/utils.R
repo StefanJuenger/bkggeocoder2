@@ -1,20 +1,14 @@
 "%||%" <- function(x, y) if (is.null(x)) y else x
 "%|||%" <- function(x, y) if (is.null(x) || all(is.na(x))) y else x
 
-check_lgl <- function(x) {
-  obj <- deparse(substitute(x))
-  if (!is.logical(x) || is.na(x)) {
-    cli::cli_abort(sprintf("The argument %s must be a non-missing logical.", obj))
-  }
-}
 
 normalize_file <- function(x) {
-  x |>
-    stringi::stri_trans_general("de-ASCII") |>
-    tolower() |>
-    gsub("[^a-z0-9]+", "_", x = _) |>
-    gsub("^_|_$", "", x = _)
+  file <- tolower(stringi::stri_trans_general(x, "de-ASCII"))
+  file <- gsub("[^a-z0-9]+", "_", x = file)
+  file <- gsub("^_|_$", "", x = file)
+  file
 }
+
 
 #' Canonical combination of a house number and its affix field
 #'
@@ -135,6 +129,29 @@ move_column <- function(df, col, before = NULL, after = NULL) {
 }
 
 
+between <- function(x, lower, upper) {
+  x >= lower && x <= upper
+}
+
+
+is_blank <- function(x) {
+  is.na(x) | !nzchar(trimws(as.character(x)))
+}
+
+
+# paste() that skips missing parts instead of printing "NA".
+paste_na <- function(...) {
+  parts <- Filter(Negate(is.null), list(...))
+  parts <- lapply(parts, function(v) {
+    v <- as.character(v)
+    v[is.na(v)] <- ""
+    v
+  })
+  out <- do.call(paste, parts)
+  trimws(gsub(" {2,}", " ", out))
+}
+
+
 loadable <- function(x) {
   suppressWarnings(suppressMessages(requireNamespace(x, quietly = TRUE)))
 }
@@ -144,4 +161,24 @@ check_loadable <- function(x, reason) {
   if (!loadable(x)) {
     cli::cli_abort("Package {.pkg {x}} must be installed to {reason}.")
   }
+}
+
+
+#' Registers a data frame as a temporary DuckDB view and drops it afterwards.
+#' @noRd
+with_duckdb_table <- function(con, df, prefix, fn) {
+  tbl <- paste0(prefix, sample.int(1e6, 1))
+  duckdb::duckdb_register(con, tbl, df)
+  on.exit(DBI::dbExecute(con, sprintf("DROP VIEW IF EXISTS %s", tbl)))
+  fn(tbl)
+}
+
+
+read_file <- function(con, encoding = "UTF-8") {
+  paste(readLines(con, encoding = encoding, warn = FALSE), collapse = "\n")
+}
+
+
+pkg_file <- function(file) {
+  system.file(file, package = "bkggeocoder2")
 }
