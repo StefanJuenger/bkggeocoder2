@@ -25,14 +25,16 @@ Imports:
     data.table,
     DBI,
     duckdb,
+    glue,
+    rlang,
     sf,
     stringi,
     tibble,
     tools
 Suggests:
+    ffm,
     openxlsx,
     readr,
-    ffm,
     testthat (>= 3.0.0),
     withr
 Config/testthat/edition: 3

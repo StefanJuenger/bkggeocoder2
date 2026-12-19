@@ -448,9 +448,14 @@ bkg_classify <- function(.data, thresholds = list(),
 #' @seealso \code{\link{bkg_classify}}
 #'
 #' @export
-bkg_classify_interactive <- function(.data, thresholds = list(),
-                                     id_col = NULL, labels = list(),
-                                     titles = list(), n_preview = 10) {
+bkg_classify_interactive <- function(
+  .data,
+  thresholds = list(),
+  id_col = NULL,
+  labels = list(),
+  titles = list(),
+  n_preview = 10
+) {
   if (!.bkg_is_interactive()) {
     cli::cli_abort(paste(
       "{.fun bkg_classify_interactive} requires an interactive R",
@@ -508,8 +513,8 @@ bkg_classify_interactive <- function(.data, thresholds = list(),
     names(.data)
   )
   
-  cli::cli_h1("Interactive quality classification")
-  cli::cli_inform(c(
+  cli("Interactive quality classification", type = "h1")
+  cli(c(
     "i" = "For each rule: [a]ccept (or just Enter), [t]weak thresholds,",
     " " = "[e]xclude specific IDs, [p]review row count, [o]rder, [d]etail",
     " " = "view, [s]kip rule entirely.",
@@ -531,14 +536,9 @@ bkg_classify_interactive <- function(.data, thresholds = list(),
         caught <- caught[order(caught[[sort_spec$col]], decreasing = sort_spec$decreasing), , drop = FALSE]
       }
       
-      cli::cli_rule(left = sprintf(
-        "%d/%d. (Check) %s", rule_idx, n_rules, step_titles[[rule]]
-      ))
-      cat(sprintf(
-        "%d row(s), sorted by %s (%s)\n",
-        nrow(caught), sort_spec$col,
-        if (sort_spec$decreasing) "best first" else "worst first"
-      ))
+      bestworst <- if (sort_spec$decreasing) "best first" else "worst first"
+      cli("{rule_idx}/{n_rules}. (Check) {step_titles[[rule]]}", type = "rule")
+      cli("{nrow(caught)} row{?s}, sorted by {sort_spec$col} ({bestworst})")
       
       if (nrow(caught)) {
         preview <- caught[seq_len(min(n_preview, nrow(caught))), display_cols]
@@ -552,10 +552,10 @@ bkg_classify_interactive <- function(.data, thresholds = list(),
           print(preview)
         }
         if (nrow(caught) > n_preview) {
-          cli::cli_inform("... and {nrow(caught) - n_preview} more row(s).")
+          cli("... and {nrow(caught) - n_preview} more row{?s}.")
         }
       } else {
-        cli::cli_inform("No rows match with the current thresholds/exclusions.")
+        cli("No rows match with the current thresholds/exclusions.")
       }
       
       choice <- tolower(trimws(readline(
@@ -572,12 +572,13 @@ bkg_classify_interactive <- function(.data, thresholds = list(),
           } else {
             "score AT/ABOVE this counts -- raising it catches FEWER rows"
           }
-          cli::cli_inform("  {.val {p}} ({op} ; {hint})")
+
+          cli("  {.val {p}} ({op} ; {hint})")
           val <- trimws(readline(sprintf("    new value [current: %s]: ", th[[p]])))
           if (nzchar(val)) {
             num <- suppressWarnings(as.numeric(val))
             if (is.na(num)) {
-              cli::cli_inform("  Not a number, keeping {.val {th[[p]]}}.")
+              cli("  Not a number, keeping {.val {th[[p]]}}.")
             } else {
               th[[p]] <- num
             }
@@ -588,7 +589,7 @@ bkg_classify_interactive <- function(.data, thresholds = list(),
         if (nzchar(val)) {
           num <- suppressWarnings(as.integer(val))
           if (is.na(num) || num < 1) {
-            cli::cli_inform("  Not a valid positive integer, keeping {.val {n_preview}}.")
+            cli("  Not a valid positive integer, keeping {.val {n_preview}}.")
           } else {
             n_preview <- num
           }
@@ -599,10 +600,10 @@ bkg_classify_interactive <- function(.data, thresholds = list(),
           names(.data)
         )
         current_idx <- match(sort_spec$col, sortable_cols)
-        cli::cli_inform("  Sort column:")
+        cli("  Sort column:")
         for (i in seq_along(sortable_cols)) {
           marker <- if (i == current_idx) " (current)" else ""
-          cli::cli_inform("    {i}) {sortable_cols[i]}{marker}")
+          cli("    {i}) {sortable_cols[i]}{marker}")
         }
         col_input <- trimws(readline("  choice [number, Enter to keep]: "))
         if (nzchar(col_input)) {
@@ -610,7 +611,7 @@ bkg_classify_interactive <- function(.data, thresholds = list(),
           if (!is.na(num) && num >= 1 && num <= length(sortable_cols)) {
             sort_spec$col <- sortable_cols[num]
           } else {
-            cli::cli_inform("  Not a valid choice, keeping {.val {sort_spec$col}}.")
+            cli("  Not a valid choice, keeping {.val {sort_spec$col}}.")
           }
         }
         dir_input <- tolower(trimws(readline(sprintf(
@@ -622,7 +623,7 @@ bkg_classify_interactive <- function(.data, thresholds = list(),
         } else if (dir_input == "w") {
           sort_spec$decreasing <- FALSE
         } else if (nzchar(dir_input)) {
-          cli::cli_inform("  Not understood, keeping current direction.")
+          cli("  Not understood, keeping current direction.")
         }
       } else if (choice == "d") {
         if (nrow(caught) && all(c("address_input", "address_cleaned", "address_output") %in% names(caught))) {
@@ -631,11 +632,11 @@ bkg_classify_interactive <- function(.data, thresholds = list(),
             id_col = id_col
           )
         } else {
-          cli::cli_inform("Nothing to show (no rows, or missing address columns).")
+          cli("Nothing to show (no rows, or missing address columns).")
         }
       } else if (choice == "e") {
         if (is.null(id_col)) {
-          cli::cli_inform("No {.arg id_col} was supplied -- can't exclude by ID.")
+          cli("No {.arg id_col} was supplied -- can't exclude by ID.")
         } else {
           ids_input <- readline("  ID(s) to exclude, comma-separated: ")
           ids <- trimws(strsplit(ids_input, ",")[[1]])
@@ -646,7 +647,7 @@ bkg_classify_interactive <- function(.data, thresholds = list(),
         skip_rule <- TRUE
         break
       } else {
-        cli::cli_inform("Not understood, try again.")
+        cli("Not understood, try again.")
       }
     }
     
@@ -661,12 +662,9 @@ bkg_classify_interactive <- function(.data, thresholds = list(),
   .data <- .bkg_insert_quality_column(.data, quality)
   
   code <- .bkg_reproducible_quality_call(th, exclude_ids, id_col, lbl)
-  cli::cli_h2("Reproducible code")
-  cat("\n", code, "\n\n", sep = "")
+  cli("Reproducible code", type = "h2")
+  cli("\n{code}\n\n", type = "verbatim")
   
-  # Invisible: an unassigned call would otherwise auto-print the whole
-  # (possibly huge) object right after the code above. Just `.data` plus
-  # the quality column -- no extra attributes.
   invisible(.data)
 }
 

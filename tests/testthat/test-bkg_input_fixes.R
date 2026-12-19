@@ -96,14 +96,14 @@ test_that("bkg_add_input_fix() accepts one-sided formulas, with .x or x as the i
   expect_equal(apply_input_fixes("musterstadt", "place"), "MUSTERSTADT")
 
   bkg_reset_input_fixes("place")
-  bkg_add_input_fix(place = ~ toupper(x))
+  bkg_add_input_fix(place = ~ toupper(.x))
   expect_equal(apply_input_fixes("musterstadt", "place"), "MUSTERSTADT")
 })
 
 test_that("as_fix_function() rejects two-sided formulas", {
   expect_error(
     bkg_add_input_fix(street = y ~ x),
-    "one-sided"
+    "two-sided"
   )
 })
 

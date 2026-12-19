@@ -135,6 +135,7 @@ read_version_metadata <- function(path) {
 #' own working memory), at the cost of a slower build. Set to \code{NULL}
 #' (the default) to leave DuckDB's own default (typically one thread per
 #' CPU core) in place.
+#' @inheritParams bkg_geocode_offline
 #'
 #' @details The function processes address data for whichever state files
 #' are present in \code{address_data_path} (normally all 16 German federal
@@ -168,11 +169,12 @@ read_version_metadata <- function(path) {
 #' @md
 #' @noRd
 bkg_build_database_impl <- function(
-    address_data_path,
-    db_path,
-    state = NULL,
-    memory_limit = NULL,
-    threads = NULL
+  address_data_path,
+  db_path,
+  state = NULL,
+  memory_limit = NULL,
+  threads = NULL,
+  verbose = TRUE
 ) {
   
   # Auto-discovers present state files instead of hardcoding all 16, so
@@ -198,30 +200,13 @@ bkg_build_database_impl <- function(
     laender_names <- intersect(state, laender_names)
   }
   
-  cli::cli_h1("Building BKG address database")
+  cli("Building BKG address database", type = "h1")
   
-  unlink(
-    file.path(db_path, "ga"),
-    recursive = TRUE,
-    force = TRUE
-  )
-  
-  unlink(
-    file.path(db_path, "zip_places"),
-    recursive = TRUE,
-    force = TRUE
-  )
-  
-  # Cleans up a stale bkg.duckdb from older builds -- no longer written.
-  unlink(
-    file.path(db_path, "bkg.duckdb"),
-    force = TRUE
-  )
-  
+  unlink(file.path(db_path, "ga"), recursive = TRUE, force = TRUE)
+  unlink(file.path(db_path, "zip_places"), recursive = TRUE, force = TRUE)
+  unlink(file.path(db_path, "bkg.duckdb"), force = TRUE)
   dir.create(db_path, recursive = TRUE, showWarnings = FALSE)
   
-  # Suppresses duckdb's one-time first-connection notice; unrelated to
-  # our own verbose= setting.
   con <- suppressMessages(DBI::dbConnect(duckdb::duckdb()))
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
   
@@ -233,9 +218,8 @@ bkg_build_database_impl <- function(
     DBI::dbExecute(con, sprintf("PRAGMA threads=%d", threads))
   }
   
-  # Reads downstream always sort/rank explicitly (ORDER BY/QUALIFY), so
-  # preserving insertion order here is pure overhead -- disabling it
-  # lowers peak memory for the partitioned COPY below.
+  # Downstream database operations always order explicitly.
+  # Turning off automatic ordering thus saves memory.
   DBI::dbExecute(con, "PRAGMA preserve_insertion_order=false")
   
   # Written to directly, per state, in the loop below.
@@ -245,29 +229,24 @@ bkg_build_database_impl <- function(
     mustWork = FALSE
   )
   
-  pb <- cli::cli_progress_bar(
+  pb <- cli(
     total = length(laender_names),
-    format = "Reading state files [{cli::pb_bar}] {cli::pb_percent}"
+    format = "Reading state files [{cli::pb_bar}] {cli::pb_percent}",
+    type = "progress_bar"
   )
   
   n_dropped <- 0L
   n_addresses <- 0L
   zip_places_list <- vector("list", length(laender_names))
   
-  # Each state writes directly to its own partitioned Parquet slice,
-  # rather than accumulating all 16 into one table for a single final
-  # COPY: profiling showed that final COPY dominating build time (~84%)
-  # by shuffling/sorting tens of millions of rows at once, vs. one
-  # smaller chunk per state.
+  # States are copied to their own parquet chunks, because
+  # it is faster than dumping all in a single database table
   for (idx in seq_along(laender_names)) {
-    
-    cli::cli_progress_update(id = pb, set = idx)
-    
+    cli(id = pb, set = idx, type = "progress_update")
     i <- laender_names[[idx]]
     
-    # Only the columns actually used below are parsed. select= must be an
-    # unnamed position vector (a named one means something different in
-    # data.table); col.names= restores the friendly V<n> names.
+    # `select` argument takes an unnamed integer vector of column
+    # positions. Only useful columns are selected.
     selected_cols <- c(3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15, 16, 19, 20)
     
     tmp <- data.table::fread(
@@ -286,76 +265,47 @@ bkg_build_database_impl <- function(
     tmp <- tmp[V3 %in% c("A", "B", "P")]
     n_dropped <- n_dropped + (n_before - nrow(tmp))
     
-    tmp[
-      ,
-      RS := do.call(paste0, .SD),
-      .SDcols = c("V4", "V5", "V6", "V7", "V8")
-    ]
+    tmp[, RS := do.call(paste0, .SD), .SDcols = c("V4", "V5", "V6", "V7", "V8")]
     
-    tmp <- tmp[
-      ,
-      .(
-        street_raw = V15,
-        house_number = V11,
-        house_number_add = tolower(V12),
-        zip_code = V16,
-        place = V20,
-        place_add_raw = V19,
-        RS,
-        x = gsub(",", ".", V13),
-        y = gsub(",", ".", V14)
-      )
-    ]
+    tmp <- tmp[, .(
+      street_raw = V15,
+      house_number = V11,
+      house_number_add = tolower(V12),
+      zip_code = V16,
+      place = V20,
+      place_add_raw = V19,
+      RS,
+      x = gsub(",", ".", V13),
+      y = gsub(",", ".", V14)
+    )]
     
     # street and place_add are cleaned via dedup-then-join: both repeat
     # heavily across rows, so cleaning each distinct value once avoids
     # redundant regex work.
     street_lookup <- data.table::data.table(street_raw = unique(tmp$street_raw))
     street_lookup[, street := gsub(" \\(.*\\)\\b", "", street_raw)]
-    street_lookup[
-      ,
-      street := gsub(
-        "Str[.]$",
-        "Stra\u00dfe",
-        gsub("str[.]$", "stra\u00dfe", street)
-      )
-    ]
+    street_lookup[, street := gsub(
+      "Str[.]$",
+      "Stra\u00dfe",
+      gsub("str[.]$", "stra\u00dfe", street)
+    )]
     tmp[street_lookup, street := i.street, on = "street_raw"]
     tmp[, street_raw := NULL]
     
-    place_add_lookup <- data.table::data.table(
-      place_add_raw = unique(tmp$place_add_raw)
-    )
+    place_add_lookup <- data.table::data.table(place_add_raw = unique(tmp$place_add_raw))
     place_add_lookup[, place_add := gsub("Ortsteil unbekannt", "", place_add_raw)]
     tmp[place_add_lookup, place_add := i.place_add, on = "place_add_raw"]
     tmp[, place_add_raw := NULL]
     
-    tmp[
-      ,
-      house_number_full := combine_house_number(house_number, house_number_add)
-    ]
+    tmp[, house_number_full := combine_house_number(house_number, house_number_add)]
     
-    tmp[
-      ,
-      whole_address := paste0(
-        street,
-        " ",
-        house_number_full,
-        " ",
-        zip_code,
-        " ",
-        place
-      )
-    ]
+    tmp[, whole_address := paste0(
+      street, " ", house_number_full,
+      " ", zip_code,
+      " ", place
+    )]
     
-    tmp[
-      ,
-      whole_address_add := paste0(
-        whole_address,
-        " ",
-        place_add
-      )
-    ]
+    tmp[, whole_address_add := paste0(whole_address, " ", place_add)]
     
     # normalize_file()'s transliteration dominated build time (~42%) when
     # applied per row -- ~11,000 distinct places vs. millions of address
@@ -404,18 +354,16 @@ bkg_build_database_impl <- function(
     gc()
   }
   
-  cli::cli_progress_done(id = pb)
+  cli(id = pb, type = "progress_done")
   
   if (n_dropped > 0) {
-    cli::cli_alert_info(paste(
+    cli(paste(
       "Dropped {.val {n_dropped}} record{?s} with a",
       "katasterinterne (non-official) house number."
-    ))
+    ), type = "info")
   }
   
-  # ZIP-Lookup ----
-  
-  cli::cli_alert_info("Writing ZIP lookup")
+  cli("Writing ZIP lookup", type = "info")
   
   dir.create(
     file.path(db_path, "zip_places"),
@@ -428,17 +376,12 @@ bkg_build_database_impl <- function(
   
   arrow::write_parquet(
     ga_zip_places,
-    file.path(
-      db_path,
-      "zip_places",
-      "ga_zip_places.parquet"
-    ),
+    file.path(db_path, "zip_places", "ga_zip_places.parquet"),
     compression = "snappy"
   )
   
-  # Version / Metadaten ----
-  
-  cli::cli_alert_info("Writing metadata")
+  # Version / Metadaten
+  cli("Writing metadata", type = "info")
   
   version <- list(
     version = format(Sys.Date(), "%Y-%m-%d"),
@@ -448,13 +391,8 @@ bkg_build_database_impl <- function(
     n_dropped_katasterintern = n_dropped
   )
   
-  write_version_metadata(
-    version,
-    file.path(db_path, "version.dcf")
-  )
-  
-  cli::cli_alert_success("Done")
-  
+  write_version_metadata(version, file.path(db_path, "version.dcf"))
+  cli("Done", type = "success")
   invisible(NULL)
 }
 
@@ -577,13 +515,13 @@ bkg_build_database_impl <- function(
 #' @md
 #' @export
 bkg_update_database <- function(
-    address_data_path,
-    db_path = bkg_db_path(),
-    state = NULL,
-    force = FALSE,
-    backup = FALSE,
-    memory_limit = NULL,
-    threads = NULL
+  address_data_path,
+  db_path = bkg_db_path(),
+  state = NULL,
+  force = FALSE,
+  backup = FALSE,
+  memory_limit = NULL,
+  threads = NULL
 ) {
   check_lgl(force)
   check_lgl(backup)
@@ -598,10 +536,9 @@ bkg_update_database <- function(
   } else NULL
   
   is_initial_build <- is.null(old_version)
-  
   if (is_initial_build) {
-    cli::cli_h2("Setting up local BKG address database")
-    cli::cli_bullets(c(
+    cli("Setting up local BKG address database", type = "h2")
+    cli(c(
       " " = "Location: {.path {db_path}}",
       "i" = paste(
         "This directory will hold the full local address database.",
@@ -611,8 +548,8 @@ bkg_update_database <- function(
         "To use a different location, pass {.arg db_path} explicitly or set",
         "the {.envvar BKGGEOCODER2_DB_PATH} environment variable."
       )
-    ))
-    cli::cat_line()
+    ), type = "bullets")
+    cli(type = "line")
   }
   
   if (!isTRUE(force) && !is_initial_build) {
@@ -632,7 +569,7 @@ bkg_update_database <- function(
     db_created <- as.POSIXct(old_version$created)
     
     if (newest_source <= db_created) {
-      cli::cli_inform(c(
+      cli(c(
         "i" = "Database is already up to date (created {.val {old_version$created}}).",
         "i" = "Set {.code force = TRUE} to rebuild anyway."
       ))
@@ -645,32 +582,30 @@ bkg_update_database <- function(
       db_path, "_backup_", format(Sys.Date(), "%Y%m%d")
     )
     
-    cli::cli_alert_info("Backing up existing database to {.path {backup_path}}")
-    
+    cli("Backing up existing database to {.path {backup_path}}", type = "info")
     unlink(backup_path, recursive = TRUE, force = TRUE)
     dir.create(dirname(backup_path), recursive = TRUE, showWarnings = FALSE)
     file.copy(db_path, dirname(backup_path), recursive = TRUE)
-    file.rename(
-      file.path(dirname(backup_path), basename(db_path)),
-      backup_path
-    )
+    file.rename(file.path(dirname(backup_path), basename(db_path)), backup_path)
   }
   
   dir.create(db_path, recursive = TRUE, showWarnings = FALSE)
   bkg_build_database_impl(
-    address_data_path, db_path, state = state,
-    memory_limit = memory_limit, threads = threads
+    address_data_path,
+    db_path,
+    state = state,
+    memory_limit = memory_limit,
+    threads = threads
   )
   
   new_version <- read_version_metadata(version_file)
   
-  cli::cli_alert_success(paste0(
-    "Database ",
-    if (is_initial_build) "built" else "updated",
-    " at {.path {db_path}}: ",
+  change <- if (is_initial_build) "built" else "updated"
+  cli(paste0(
+    "Database {change} at {.path {db_path}}: ",
     "{old_version$version %||% 'none'} -> {new_version$version} ",
     "({new_version$n_addresses} addresses, {new_version$n_places} places)"
-  ))
+  ), type = "success")
   
   invisible(TRUE)
 }
@@ -678,12 +613,11 @@ bkg_update_database <- function(
 
 #' @rdname bkg_update_database
 #' @export
-bkg_db_is_stale <- function(address_data_path,
-                            db_path = bkg_db_path()) {
+bkg_db_is_stale <- function(address_data_path, db_path = bkg_db_path()) {
   version_file <- file.path(db_path, "version.dcf")
   old_version <- if (file.exists(version_file)) {
     read_version_metadata(version_file)
-  } else NULL
+  }
   is_initial_build <- is.null(old_version)
   
   if (is_initial_build) return(TRUE)

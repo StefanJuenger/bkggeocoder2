@@ -1,6 +1,5 @@
-# Public entry point for offline geocoding. The internal matching steps this
-# function orchestrates (place matching, address matching, result cleaning)
-# live in bkg_matching.R -- they are never meant to be called independently.
+# Public entry point for offline geocoding. The internal steps it orchestrates
+# live in bkg_match_places.R, bkg_match_addresses.R and bkg_clean_matches.R.
 #' Geocoding of multiple addresses (offline, local database)
 #'
 #' @description Geocoding of multiple addresses using record linkage against
@@ -145,65 +144,52 @@ bkg_geocode_offline <- function(
     search = bkg_search("auto"),
     verbose = TRUE
 ) {
-  
-  if (!is.data.frame(.data)) {
-    cli::cli_abort("{.var data} must be a dataframe.")
-  }
-  
-  if (length(cols) < 3 || length(cols) > 4) {
-    cli::cli_abort("{.var cols} must be of length 3 or 4.")
-  }
-  
-  version_file <- file.path(db_path, "version.dcf")
-  
-  if (!dir.exists(db_path) || !file.exists(version_file)) {
-    cli::cli_abort(c(
-      "No local address database found at:",
-      " " = "{.path {db_path}}",
-      "i" = "Build it first, e.g.:",
-      " " = "{.code bkg_update_database(address_data_path = \"path/to/raw/csvs\")}"
-    ))
-  }
-  
-  plan <- bkg_search(search)
-  
-  if (place_match_quality > 1 || place_match_quality < 0) {
-    cli::cli_abort("{.var place_match_quality} needs to be a value between 0 and 1.")
-  }
-  
-  if (hierarchical_weight < 0) {
-    cli::cli_abort("{.var hierarchical_weight} needs to be a non-negative value.")
-  }
-  
-  if (isTRUE(verbose)) {
-    cli::cli_h1("Starting offline geocoding")
-    cli::cat_line()
-    cli::cli_inform(c(
-      "i" = "Number of distinct addresses: {.val {nrow(.data)}}",
-      "i" = "Targeted quality of place-matching: {.val {place_match_quality}}",
-      "i" = "Place weight exponent: {.val {hierarchical_weight}}")
-    )
-    
-    cli::cli_h2("Subsetting data")
-  }
-  
-  cols <- names(.data[cols])
-  
   args <- as.list(environment())
   args$.data <- NULL
+
+  check_object(.data, "data.frame")
+  check_vector(cols, c("character", "numeric"), size = c(3, 4))
+  check_database(db_path)
+  check_range(place_match_quality, min = 0, max = 1)
+  check_range(hierarchical_weight, min = 0)
+  check_range(house_number_penalty, min = 0, max = 1)
+  check_range(house_number_decay, min = 0, max = 1)
+  check_lgl(verbose)
+  check_lgl(join_with_original)
+  plan <- bkg_search(search)
   
+  cli(type = "line")
+  cli(c(
+    "i" = "Number of distinct addresses: {.val {nrow(.data)}}",
+    "i" = "Targeted quality of place-matching: {.val {place_match_quality}}",
+    "i" = "Place weight exponent: {.val {hierarchical_weight}}"
+  ))
+  cli("Subsetting data", type = "h2")
+  
+  cols <- names(.data[cols])
+  ac <- address_cols(cols)
   .data <- cbind(data.frame(.iid = as.numeric(row.names(.data))), .data)
   
   # Matching ----
-  # Suppresses duckdb's one-time first-connection notice; unrelated to
-  # our own verbose= setting.
   con <- suppressMessages(DBI::dbConnect(duckdb::duckdb()))
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
   
-  addr <- function(d, full) {
+  place_step <- function(d, tr) {
+    bkg_match_places_ddb(
+      d,
+      ac = ac,
+      db_path = db_path,
+      place_match_quality = place_match_quality,
+      block = list(place = tr$place, zip = tr$zip),
+      zip_only = tr$zip_only,
+      con = con,
+      verbose = verbose
+    )
+  }
+  addr_step <- function(d, full) {
     bkg_match_addresses_ddb(
       d,
-      cols = cols,
+      ac = ac,
       db_path = db_path,
       hierarchical_weight = hierarchical_weight,
       house_number_penalty = house_number_penalty,
@@ -214,154 +200,40 @@ bkg_geocode_offline <- function(
     )
   }
   
-  # Rows may lack a zip code or a place name (NA or blank). Each tier only
-  # takes rows that have what it needs: the zip tier needs a zip code,
-  # every other tier needs a place name (and a zip code if it blocks on it).
-  zip_col <- cols[length(cols) - 1]
-  place_col <- cols[length(cols)]
-  has_zip <- !is_blank(.data[[zip_col]])
-  has_place <- !is_blank(.data[[place_col]])
+  # If zip code or place are missing, don't handle them.
+  # TODO: it might be better if the `cols` argument is reworked
+  # to enable zip and place to be left out of the data
+  has_zip <- !is_blank(.data[[ac$zip]])
+  has_place <- !is_blank(.data[[ac$place]])
   
-  todo <- .data[c(".iid", cols)]
-  geo <- list()
-  tier_map <- list()
-  keys <- list()
-  
-  for (tr in plan) {
-    if (!nrow(todo)) break
-    if (isTRUE(verbose) && length(geo) + length(tier_map) > 0) {
-      cli::cli_h2("Retrying {nrow(todo)} row{?s} (tier: {tr$name})")
-    }
-    
-    i <- match(todo$.iid, .data$.iid)
-    elig <- if (tr$zip_only) {
-      has_zip[i]
-    } else {
-      has_place[i] & (is.na(tr$zip) | has_zip[i])
-    }
-    if (!any(elig)) next
-    
-    place_result <- bkg_match_places_ddb(
-      todo[elig, ],
-      cols = cols,
-      db_path = db_path,
-      place_match_quality = place_match_quality,
-      block = list(place = tr$place, zip = tr$zip),
-      zip_only = tr$zip_only,
-      con = con,
-      verbose = verbose
-    )
-    ok <- place_result$place_matched_flag
-    keys[[length(keys) + 1]] <-
-      place_result[c(".iid", "place_match_key", "zip_match_key")]
-    todo <- todo[!todo$.iid %in% place_result$.iid[ok], ]
-    last_matched <- place_result[ok, ]
-    if (!any(ok)) next
-    
-    if (isTRUE(verbose)) cli::cli_h2("Geocoding input data")
-    g <- addr(last_matched, tr$street_search == "place")
-    tier <- rep(tr$name, nrow(g))
-    
-    # Street not found in the matched zip: retry within the entire place
-    miss <- is.na(g$RS)
-    if (tr$street_search == "zip_then_place" && any(miss)) {
-      g2 <- addr(last_matched[last_matched$.iid %in% g$.iid[miss], ], TRUE)
-      g <- rbind(g[!miss, ], g2)
-      tier <- c(tier[!miss], rep("place", nrow(g2)))
-    }
-    
-    geo[[length(geo) + 1]] <- g
-    tier_map[[length(tier_map) + 1]] <- data.frame(
-      .iid = g$.iid, tier = ifelse(is.na(g$RS), NA_character_, tier)
-    )
-  }
-  
-  if (!length(geo)) {
-    # Nothing matched: yields the empty result structure
-    messy_geocoded_data <- addr(data.frame(.iid = numeric(0)), FALSE)
-  } else {
-    messy_geocoded_data <- do.call(rbind, geo)
-  }
-  tier_map <- if (length(tier_map)) {
-    do.call(rbind, tier_map)
-  } else {
-    data.frame(.iid = numeric(0), tier = character(0))
-  }
-  
-  unmatched_ids <- todo$.iid
-  keys <- if (length(keys)) {
-    do.call(rbind, keys)
-  } else {
-    data.frame(
-      .iid = numeric(0),
-      place_match_key = character(0),
-      zip_match_key = character(0)
-    )
-  }
+  m <- bkg_run_tiers(
+    .data[c(".iid", cols)],
+    plan = plan,
+    has_zip = has_zip,
+    has_place = has_place,
+    place_step = place_step,
+    addr_step = addr_step,
+    verbose = verbose
+  )
+  unmatched_ids <- m$todo$.iid
   unmatched_places <- unique(
-    .data[.data$.iid %in% unmatched_ids, c(zip_col, place_col)]
+    .data[.data$.iid %in% unmatched_ids, c(ac$zip, ac$place)]
   )
   
   # Data Cleaning ----
+  unmatched <- unmatched_match(.data, ac, unmatched_ids, m$keys)
   cleaned_data <- bkg_clean_matched_addresses(
-    messy_geocoded_data,
-    cols = cols,
+    rbind(m$geo, unmatched),
     identifiers = identifiers,
     verbose = verbose
   )
+  cleaned_data$address_cleaned[cleaned_data$.iid %in% unmatched_ids] <- NA
   
-  # Merge geocoded rows with unmatched rows (NA scores/geometry) ----
-  if (length(unmatched_ids)) {
-    empty_sf <- cleaned_data[0, ]
-    unmatched_sf <- data.frame(.iid = unmatched_ids)
-    
-    for (col in setdiff(names(empty_sf), c(".iid", "geometry"))) {
-      unmatched_sf[[col]] <- NA
-    }
-    
-    # Keep the input so failed rows can be identified
-    raw <- .data[match(unmatched_sf$.iid, .data$.iid), ]
-    chr <- function(v) as.character(trimws(v))
-    st <- chr(raw[[cols[1]]])
-    hn <- if (length(cols) == 4) chr(raw[[cols[2]]])
-    zp <- chr(raw[[cols[length(cols) - 1]]])
-    pl <- chr(raw[[cols[length(cols)]]])
-    set <- function(col, val) {
-      if (col %in% names(unmatched_sf) && !is.null(val)) {
-        unmatched_sf[[col]] <<- val
-      }
-    }
-    set("address_input", paste_na(st, hn, zp, pl))
-    set("street_input", st)
-    set("house_number_input", hn)
-    set("zip_code_input", zp)
-    set("place_input", pl)
-    k <- match(unmatched_sf$.iid, keys$.iid)
-    pk <- keys$place_match_key[k]
-    zk <- keys$zip_match_key[k]
-    set("zip_code_cleaned", zk)
-    set("place_cleaned", pk)
-    
-    unmatched_sf <- sf::st_as_sf(
-      unmatched_sf,
-      geometry = sf::st_sfc(
-        rep(list(sf::st_point()), nrow(unmatched_sf)),
-        crs = sf::st_crs(cleaned_data)
-      )
-    )
-    
-    cleaned_data <- rbind(cleaned_data, unmatched_sf[, names(cleaned_data)])
-  }
-  
-  cleaned_data$match_tier <- tier_map$tier[match(cleaned_data$.iid, tier_map$.iid)]
-  cleaned_data$fail_reason <- ifelse(
-    cleaned_data$.iid %in% unmatched_ids,
-    ifelse(
-      cleaned_data$.iid %in% .data$.iid[!has_zip & !has_place],
-      "no zip code or place given",
-      "place not matched"
-    ),
-    ifelse(is.na(cleaned_data$RS), "street not matched", NA_character_)
+  cleaned_data$match_tier <- m$tiers$tier[match(cleaned_data$.iid, m$tiers$.iid)]
+  cleaned_data$fail_reason <- fail_reason(
+    cleaned_data,
+    unmatched_ids,
+    no_info = .data$.iid[!has_zip & !has_place]
   )
   cleaned_data <- move_column(cleaned_data, "match_tier", before = "source")
   cleaned_data <- move_column(cleaned_data, "fail_reason", before = "source")
@@ -394,5 +266,128 @@ bkg_geocode_offline <- function(
     type = "offline",
     args = args,
     class = c("GeocodingResults2", class(cleaned_data))
+  )
+}
+
+
+# Runs the search plan tier by tier. Rows that are not geocoded in a tier
+# stay on the to-do list for the next one.
+# Returns the combined matches (`geo`), the successful tier per row
+# (`tiers`), the cleaned zip and place keys (`keys`) and the remaining rows
+# (`todo`).
+bkg_run_tiers <- function(
+  todo,
+  plan,
+  has_zip,
+  has_place,
+  place_step,
+  addr_step,
+  verbose
+) {
+  all_ids <- todo$.iid
+  geo <- list()
+  tiers <- list()
+  keys <- list()
+  
+  for (tr in plan) {
+    if (!nrow(todo)) break
+    if (length(geo) > 0) {
+      cli("Retrying {nrow(todo)} row{?s} (tier: {tr$name})", type = "h2")
+    }
+    
+    # A row is eligible if it has a zip code and/or place name, as far as
+    # the tier needs them. If nothing is eligible, skip this tier.
+    i <- match(todo$.iid, all_ids)
+    elig <- if (tr$zip_only) {
+      has_zip[i]
+    } else {
+      has_place[i] & (is.na(tr$zip) | has_zip[i])
+    }
+    if (!any(elig)) next
+    
+    places <- place_step(todo[elig, ], tr)
+    ok <- places$place_matched_flag
+    keys[[length(keys) + 1]] <-
+      places[c(".iid", "place_match_key", "zip_match_key")]
+    todo <- todo[!todo$.iid %in% places$.iid[ok], ]
+    if (!any(ok)) next
+    
+    cli("Geocoding input data", type = "h2")
+    res <- bkg_match_tier(places[ok, ], tr, addr_step)
+    geo[[length(geo) + 1]] <- res$geo
+    tiers[[length(tiers) + 1]] <- res$tiers
+  }
+  
+  list(
+    geo = if (length(geo)) {
+      do.call(rbind, geo)
+    } else {
+      addr_step(data.frame(.iid = numeric(0)), FALSE)
+    },
+    tiers = bind_or(tiers, data.frame(.iid = numeric(0), tier = character(0))),
+    keys = bind_or(keys, data.frame(
+      .iid = numeric(0),
+      place_match_key = character(0),
+      zip_match_key = character(0)
+    )),
+    todo = todo
+  )
+}
+
+
+# Address matching for the place-matched rows of one tier.
+bkg_match_tier <- function(matched, tr, addr_step) {
+  g <- addr_step(matched, tr$street_search == "place")
+  tier <- rep(tr$name, nrow(g))
+  
+  # Street not found in the matched zip: retry within the entire place
+  miss <- is.na(g$RS)
+  if (tr$street_search == "zip_then_place" && any(miss)) {
+    g2 <- addr_step(matched[matched$.iid %in% g$.iid[miss], ], TRUE)
+    g <- rbind(g[!miss, ], g2)
+    tier <- c(tier[!miss], rep("place", nrow(g2)))
+  }
+
+  list(
+    geo = g,
+    tiers = data.frame(.iid = g$.iid, tier = ifelse(is.na(g$RS), NA_character_, tier))
+  )
+}
+
+
+bind_or <- function(lst, empty) {
+  if (length(lst)) do.call(rbind, lst) else empty
+}
+
+
+fail_reason <- function(cleaned, unmatched_ids, no_info) {
+  ifelse(
+    cleaned$.iid %in% unmatched_ids,
+    ifelse(
+      cleaned$.iid %in% no_info,
+      "no zip code or place given",
+      "place not matched"
+    ),
+    ifelse(is.na(cleaned$rs), "street not matched", NA_character_)
+  )
+}
+
+
+#' Resolve the column roles of the `cols` argument
+#'
+#' @param cols Length 3 (street+house number, zip, place) or 4 (street,
+#' house number, zip, place) character vector of column names.
+#'
+#' @returns List with `street`, `hn` (NULL if not given separately), `zip`
+#' and `place`.
+#'
+#' @noRd
+address_cols <- function(cols) {
+  n <- length(cols)
+  list(
+    street = cols[[1]],
+    hn = if (n == 4) cols[[2]],
+    zip = cols[[n - 1]],
+    place = cols[[n]]
   )
 }
