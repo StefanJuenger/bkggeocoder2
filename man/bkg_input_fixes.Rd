@@ -47,7 +47,7 @@ a shorthand for calling \link{bkg_reset_input_fixes} followed
 by a normal \code{bkg_add_input_fix()} call. Only affects the
 component(s) actually passed in this call. Defaults to \code{FALSE}.}
 
-\item{position}{\code{[character]}
+\item{position}{\code{[character/numeric]}
 
 Whether the new fix(es) run \code{"after"} (the default) or
 \code{"before"} everything already registered for that component.

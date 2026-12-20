@@ -175,8 +175,7 @@ bkg_add_input_fix <- function(
       example <- list(example)
     }
     
-    is_unnamed <- is.null(names(example)) || any(names(example) == "")
-    if (is_unnamed) {
+    if (!has_names(example)) {
       # Only unambiguous when exactly one component is being touched --
       # e.g. example = "12 10. St." or example = list("12 10. St.") are
       # both fine then, and treated the same way.
