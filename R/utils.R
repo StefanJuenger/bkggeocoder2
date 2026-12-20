@@ -130,7 +130,7 @@ move_column <- function(df, col, before = NULL, after = NULL) {
 
 
 between <- function(x, lower, upper) {
-  x >= lower && x <= upper
+  x >= lower & x <= upper
 }
 
 
@@ -181,4 +181,15 @@ read_file <- function(con, encoding = "UTF-8") {
 
 pkg_file <- function(file) {
   system.file(file, package = "bkggeocoder2")
+}
+
+
+has_names <- function(x, names = NULL, strict = FALSE) {
+  nm <- names(x)
+  quant <- ifelse(strict, all, any)
+  check <- !is.null(nm) && all(nzchar(nm))
+  if (!is.null(names)) {
+    check <- check && quant(nm %in% names)
+  }
+  check
 }

@@ -402,6 +402,111 @@ test_that("an exact zip match wins over a same-block fuzzy competitor with a bet
   expect_equal(result$zip_code_output, "12301")
 })
 
+test_that("zip code can be left out", {
+  fixture_dir <- test_path("fixtures", "mini_bkg_raw")
+  db_dir <- withr::local_tempdir()
+  
+  bkg_build_database_impl(fixture_dir, db_dir)
+  
+  addresses <- data.frame(
+    street       = "Teststraße",
+    house_number = "1",
+    zip_code     = "12301",
+    place        = "Musterstadt"
+  )
+  
+  result <- bkg_geocode_offline(
+    addresses,
+    cols = c(street = 1, house_number = 2, place = 4),
+    db_path = db_dir,
+    verbose = FALSE
+  )
+  
+  expect_equal(result$zip_code_output, "12301")
+})
+
+test_that("place can be left out", {
+  fixture_dir <- test_path("fixtures", "mini_bkg_raw")
+  db_dir <- withr::local_tempdir()
+  
+  bkg_build_database_impl(fixture_dir, db_dir)
+  
+  addresses <- data.frame(
+    street       = "Teststraße",
+    house_number = "1",
+    zip_code     = "12301",
+    place        = "Musterstadt"
+  )
+  
+  result <- bkg_geocode_offline(
+    addresses,
+    cols = c(street = 1, house_number = 2, zip = 3),
+    db_path = db_dir,
+    verbose = FALSE
+  )
+  
+  expect_equal(result$place_output, "Musterstadt")
+})
+
+test_that("house number is kept in the input with 3 named columns", {
+  fixture_dir <- test_path("fixtures", "mini_bkg_raw")
+  db_dir <- withr::local_tempdir()
+
+  bkg_build_database_impl(fixture_dir, db_dir)
+
+  addresses <- data.frame(
+    street       = "Teststraße",
+    house_number = "1",
+    zip_code     = "12301",
+    place        = "Musterstadt"
+  )
+
+  result <- bkg_geocode_offline(
+    addresses,
+    cols = c(street = 1, house_number = 2, zip = 3),
+    db_path = db_dir,
+    verbose = FALSE
+  )
+
+  expect_match(result$address_input, "Teststraße 1", fixed = TRUE)
+})
+
+test_that("streethouse is as accurate as street + house", {
+  fixture_dir <- test_path("fixtures", "mini_bkg_raw")
+  db_dir <- withr::local_tempdir()
+  
+  bkg_build_database_impl(fixture_dir, db_dir)
+  
+  addresses <- data.frame(
+    street       = "Teststraße",
+    house_number = "1",
+    zip_code     = "12301",
+    place        = "Musterstadt"
+  )
+  
+  result1 <- bkg_geocode_offline(
+    addresses,
+    cols = c(street = 1, house_number = 2, zip = 3),
+    db_path = db_dir,
+    verbose = FALSE
+  )
+
+  addresses <- data.frame(
+    street       = "Teststraße 1",
+    zip_code     = "12301",
+    place        = "Musterstadt"
+  )
+
+  result2 <- bkg_geocode_offline(
+    addresses,
+    cols = 1:3,
+    db_path = db_dir,
+    verbose = FALSE
+  )
+  
+  expect_equal(result1$score, result2$score)
+})
+
 # ------------------------------------------------------------------------
 # The *_cleaned columns: the value actually used for matching (after
 # built-in and/or user-registered input fixes), distinct from both
