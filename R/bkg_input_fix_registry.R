@@ -24,6 +24,8 @@
 #' @returns \code{bkg_input_fixes()} returns an environment of class \code{bkg_input_fixes}
 #' or an object of class \code{bkg_input_fix_component} if \code{component} is not \code{NULL}.
 #' 
+#' @export
+#' 
 #' @examples
 #' # default fixes
 #' bkg_input_fixes()
@@ -122,7 +124,7 @@ format.bkg_input_fix_component <- function(x, compact = FALSE, ...) {
       nm <- cli::style_bold(nm)
       nm <- glue::glue("Fix {i}: {nm}\n", .trim = FALSE)
       fun <- unclass(x[[i]])
-      srcref <- getSrcref(fun) %||% deparse(fun)
+      srcref <- utils::getSrcref(fun) %||% deparse(fun)
       body <- cli::code_highlight(as.character(srcref))
       body <- paste(body, collapse = "\n")
       paste0(nm, body)

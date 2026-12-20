@@ -78,6 +78,7 @@ bkg_clean_matched_addresses <- function(messy_data, identifiers, verbose) {
   
   if ("nuts" %in% identifiers) {
     check_loadable("ffm", "link NUTS codes")
+    ars <- NULL
     krs <- ffm::bkg_admin(scale = "5000", ars %in% unique(clean_data$KRS))
     krs <- sf::st_drop_geometry(krs[c("ars", "nuts")])
     nuts <- merge(clean_data, krs, by.x = "KRS", by.y = "ars", all.x = TRUE)$nuts
