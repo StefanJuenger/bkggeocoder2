@@ -123,10 +123,11 @@ bkg_add_input_fix <- function(
   example = NULL
 ) {
   check_lgl(reset)
-  
   check_vector(position, ptype = c("character", "numeric"), size = 1)
   if (is.character(position)) {
     position <- match.arg(position, c("first", "last"))
+  } else {
+    check_range(position, min = 1)
   }
   
   fixes <- drop_null(list(
@@ -164,9 +165,15 @@ bkg_add_input_fix <- function(
     })
     
     # Append new fixes to registry
-    position <- switch(position, first = 0, last = length(.bkg_input_fixes[[component]]))
+    pos <- switch(
+      as.character(position),
+      first = 0,
+      last = length(.bkg_input_fixes[[component]]),
+      position - 1
+    )
     old_reg <- get(component, envir = .bkg_input_fixes)
-    new_reg <- append(old_reg, new_fns, after = position)
+    new_fns <- new_input_fix_component(new_fns)
+    new_reg <- append(old_reg, new_fns, after = pos)
     assign(component, new_reg, envir = .bkg_input_fixes)
   }
   

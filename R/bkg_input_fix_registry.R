@@ -45,7 +45,12 @@ bkg_input_fixes <- function(component = NULL) {
 
 
 new_input_fix_component <- function(...) {
-  obj <- list(...)
+  if (...length() == 1 && is.list(..1)) {
+    obj <- ..1
+  } else {
+    obj <- list(...)
+  }
+
   class(obj) <- "bkg_input_fix_component"
   obj
 }
@@ -131,6 +136,14 @@ format.bkg_input_fix_component <- function(x, compact = FALSE, ...) {
 
 #' @export
 c.bkg_input_fix_component <- function(...) {
+  x <- NextMethod()
+  class(x) <- "bkg_input_fix_component"
+  x
+}
+
+
+#' @export
+`[.bkg_input_fix_component` <- function(x, i, ...) {
   x <- NextMethod()
   class(x) <- "bkg_input_fix_component"
   x
