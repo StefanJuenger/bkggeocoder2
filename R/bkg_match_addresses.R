@@ -210,7 +210,7 @@ report_matches <- function(result, inp, verbose = TRUE) {
 
 # Names of the address component columns of the match result.
 component_cols <- function(has_hn) {
-  parts <- c("street", if (has_hn) "house_number", "zip_code", "place")
+  parts <- c("street", "house_number", "zip_code", "place")
   c(
     "whole_address_input",
     "whole_address_output",
