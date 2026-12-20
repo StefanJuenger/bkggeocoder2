@@ -155,6 +155,20 @@ test_that("bkg_reset_input_fixes() with no argument resets all four components t
   expect_equal(names(.bkg_input_fixes$house_number), names(defaults$house_number))
 })
 
+test_that("bkg_add_input_fix() adds in order", {
+  withr::defer(bkg_reset_input_fixes())
+
+  bkg_add_input_fix(street = list(a = ~.x), position = "first")
+  bkg_add_input_fix(street = list(b = ~.x), position = "last")
+  bkg_add_input_fix(street = list(c = ~.x), position = 2)
+
+  reg <- bkg_input_fixes("street")
+  expect_s3_class(reg, "bkg_input_fix_component")
+  expect_equal(which(names(reg) == "a"), 1)
+  expect_equal(which(names(reg) == "b"), 5)
+  expect_equal(which(names(reg) == "c"), 2)
+})
+
 test_that("bkg_reset_input_fixes() can target a single component", {
   withr::defer(bkg_reset_input_fixes())
 

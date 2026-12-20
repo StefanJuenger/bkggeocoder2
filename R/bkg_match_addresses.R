@@ -257,5 +257,5 @@ empty_match <- function(has_hn) {
     rep(list(numeric(0)), length(num)),
     rep(list(character(0)), length(chr))
   )
-  data.frame(setNames(cols, c(num, chr)), check.names = FALSE)
+  data.frame(stats::setNames(cols, c(num, chr)), check.names = FALSE)
 }
