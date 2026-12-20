@@ -10,6 +10,11 @@ normalize_file <- function(x) {
 }
 
 
+drop_null <- function(x) {
+  x[!vapply(x, is.null, logical(1))]
+}
+
+
 #' Canonical combination of a house number and its affix field
 #'
 #' @description R-side equivalent of the SQL \code{hn_combine()} helper used
