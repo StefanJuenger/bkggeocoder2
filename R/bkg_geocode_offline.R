@@ -18,11 +18,20 @@
 #' component only.
 #' @param cols \code{[numeric/character]}
 #'
-#' Names or indices of the columns containing relevant geocoding information.
-#' Must be of length 3 or 4. If a length-3 vector is passed, the first column
-#' is interpreted as a single character string containing street and house
-#' number. By default, interprets the first four columns as street, house
-#' number, zip code and municipality (in this order).
+#' Named or unnamed vector of names or indices of the columns containing
+#' relevant geocoding information. Must be of length 2, 3, or 4. The default is
+#' to interpret the first four columns as street, house, number, zip code, and
+#' municipality (in this order). If length-3, the first column is interpreted as
+#' a single character string containing street and house number. If the zip code
+#' or place is also left out, the vector is required to be named. Some examples:
+#' 
+#' \itemize{
+#'  \item{\code{1:4}: Street, house, zip, place -- in this order}
+#'  \item{\code{1:3}: Street and house number in a single column}
+#'  \item{\code{c("street", "house", "zip", "place")}: Specified as column names}
+#'  \item{\code{c(street = 1, house = 4, zip = 3, place = 2)}: Specified using vector names}
+#'  \item{\code{c(street = 1, place = 2)}: House number and zip code left out}
+#' }
 #' @param db_path \code{[character]}
 #'
 #' Path to the local Parquet address database (as created/refreshed by
@@ -148,7 +157,10 @@ bkg_geocode_offline <- function(
   args$.data <- NULL
 
   check_object(.data, "data.frame")
-  check_vector(cols, c("character", "numeric"), size = c(3, 4))
+  check_vector(cols, c("character", "numeric"), size = seq(2, 4))
+  cols <- get_data_columns(.data, cols)
+  ac <- address_cols(cols)
+
   check_database(db_path)
   check_range(place_match_quality, min = 0, max = 1)
   check_range(hierarchical_weight, min = 0)
@@ -166,10 +178,18 @@ bkg_geocode_offline <- function(
   ))
   cli("Subsetting data", type = "h2")
   
-  cols <- names(.data[cols])
-  ac <- address_cols(cols)
   .data <- cbind(data.frame(.iid = as.numeric(row.names(.data))), .data)
-  
+
+  # Fill missing columns
+  for (k in c("zip", "place")) {
+    if (is.null(ac[[k]])) {
+      nm <- paste0(".", k, "_none")
+      .data[[nm]] <- NA_character_
+      ac[[k]] <- nm
+      cols <- c(cols, nm)
+    }
+  }
+
   # Matching ----
   con <- suppressMessages(DBI::dbConnect(duckdb::duckdb()))
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
@@ -373,6 +393,26 @@ fail_reason <- function(cleaned, unmatched_ids, no_info) {
 }
 
 
+match_col <- function(.data, i) {
+  if (is.character(i)) match(i, names(.data)) else i
+}
+
+
+get_data_columns <- function(.data, cols) {
+  in_df <- cols %in% colnames(.data) | between(cols, 1, ncol(.data))
+  if (!all(in_df)) {
+    cli::cli_abort(
+      "The following columns in `cols` are not present in `.data`: {.val {cols[!in_df]}}",
+      "i" = "Make sure all `cols` exist in the input data."
+    )
+  }
+
+  data_cols <- names(.data[cols])
+  names(data_cols) <- names(cols)
+  data_cols
+}
+
+
 #' Resolve the column roles of the `cols` argument
 #'
 #' @param cols Length 3 (street+house number, zip, place) or 4 (street,
@@ -383,11 +423,45 @@ fail_reason <- function(cleaned, unmatched_ids, no_info) {
 #'
 #' @noRd
 address_cols <- function(cols) {
+  cols <- as.list(cols)
   n <- length(cols)
-  list(
-    street = cols[[1]],
-    hn = if (n == 4) cols[[2]],
-    zip = cols[[n - 1]],
-    place = cols[[n]]
-  )
+  nm <- names(cols)
+
+  if (n == 2) {
+    req <- c("street", "house_number", "zip", "place")
+    if (!has_names(cols, req)) {
+      cli::cli_abort(paste(
+        "If only two columns are passed, you need to specify, what they refer to,",
+        "e.g. `cols = c(street = 1, place = 2)`."
+      ))
+    }
+
+    list(
+      street = cols[["street"]],
+      hn = cols[["house_number"]],
+      zip = cols[["zip"]],
+      place = cols[["place"]]
+    )
+  } else if (n == 3 && "house_number" %in% nm) {
+    if (!any(c("zip", "place") %in% nm)) {
+      cli::cli_abort(paste(
+        "If `house_number` is passed with three columns, name the third one",
+        "`zip` or `place`."
+      ))
+    }
+
+    list(
+      street = cols[["street"]] %||% cols[[1]],
+      hn = cols[["house_number"]],
+      zip = cols[["zip"]],
+      place = cols[["place"]]
+    )
+  } else {
+    list(
+      street = cols[["street"]] %||% cols[[1]],
+      hn = if (n == 4) cols[["house_number"]] %||% cols[[2]],
+      zip = cols[["zip"]] %||% cols[[n - 1]],
+      place = cols[["place"]] %||% cols[[n]]
+    )
+  }
 }
