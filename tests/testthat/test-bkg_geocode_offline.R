@@ -31,10 +31,10 @@ test_that("bkg_geocode_offline() requires cols to have length 3 or 4", {
   expect_error(
     bkg_geocode_offline(
       data.frame(a = 1, b = 2),
-      cols = 1:2,
+      cols = 1,
       db_path = withr::local_tempdir()
     ),
-    regexp = "`cols` must be of size 3 or 4"
+    regexp = "`cols` must be of size 2, 3 or 4"
   )
   expect_error(
     bkg_geocode_offline(
@@ -42,8 +42,43 @@ test_that("bkg_geocode_offline() requires cols to have length 3 or 4", {
       cols = 1:5,
       db_path = withr::local_tempdir()
     ),
-    regexp = "`cols` must be of size 3 or 4"
+    regexp = "`cols` must be of size 2, 3 or 4"
   )
+  expect_error(
+    bkg_geocode_offline(
+      data.frame(a = 1, b = 2),
+      cols = 1:2,
+      db_path = withr::local_tempdir()
+    ),
+    regexp = "only two columns are passed"
+  )
+  expect_error(
+    bkg_geocode_offline(
+      data.frame(a = 1, b = 2, c = 3),
+      cols = c(street = "a", house_number = "b", test = "c"),
+      db_path = withr::local_tempdir()
+    ),
+    regexp = "name the third one"
+  )
+})
+
+test_that("address_cols respects a named house_number with 3 columns", {
+  ac <- address_cols(c(street = "s", house_number = "h", zip = "z"))
+  expect_equal(ac$hn, "h")
+  expect_equal(ac$zip, "z")
+  expect_null(ac$place)
+
+  ac <- address_cols(c(street = "s", house_number = "h", place = "p"))
+  expect_equal(ac$hn, "h")
+  expect_null(ac$zip)
+  expect_equal(ac$place, "p")
+
+  ac <- address_cols(c("sh", "z", "p"))
+  expect_null(ac$hn)
+  expect_equal(ac$zip, "z")
+  expect_equal(ac$place, "p")
+
+  expect_error(address_cols(c(street = "s", house_number = "h", "x")))
 })
 
 test_that("bkg_geocode_offline() aborts with a helpful message when no local database exists", {

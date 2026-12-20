@@ -32,11 +32,20 @@ component only.}
 
 \item{cols}{\code{[numeric/character]}
 
-Names or indices of the columns containing relevant geocoding information.
-Must be of length 3 or 4. If a length-3 vector is passed, the first column
-is interpreted as a single character string containing street and house
-number. By default, interprets the first four columns as street, house
-number, zip code and municipality (in this order).}
+Named or unnamed vector of names or indices of the columns containing
+relevant geocoding information. Must be of length 2, 3, or 4. The default is
+to interpret the first four columns as street, house, number, zip code, and
+municipality (in this order). If length-3, the first column is interpreted as
+a single character string containing street and house number. If the zip code
+or place is also left out, the vector is required to be named. Some examples:
+
+\itemize{
+\item{\code{1:4}: Street, house, zip, place -- in this order}
+\item{\code{1:3}: Street and house number in a single column}
+\item{\code{c("street", "house", "zip", "place")}: Specified as column names}
+\item{\code{c(street = 1, house = 4, zip = 3, place = 2)}: Specified using vector names}
+\item{\code{c(street = 1, place = 2)}: House number and zip code left out}
+}}
 
 \item{db_path}{\code{[character]}
 
