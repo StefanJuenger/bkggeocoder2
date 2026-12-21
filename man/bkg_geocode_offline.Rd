@@ -16,6 +16,7 @@ bkg_geocode_offline(
   hierarchical_weight = 0.5,
   house_number_penalty = 0.1,
   house_number_decay = 0.02,
+  tokenize = FALSE,
   search = bkg_search("auto"),
   verbose = TRUE
 )
@@ -102,6 +103,14 @@ house number. The house-number score is the larger of the string similarity
 and \code{1 - house_number_decay * abs(difference)}. Defaults to
 \code{0.02}.}
 
+\item{tokenize}{\code{[logical]}
+
+Whether streets should additionally be matched by their words. Streets are
+split into tokens that are weighted by their rarity within the place
+(inverse document frequency), so distinctive words are weighted more
+and common words are weigted less. See section "Tokenization" below.
+Defaults to \code{FALSE.}}
+
 \item{search}{\code{[character/bkg_search]}
 
 How place names and zip codes are used to find candidate addresses.
@@ -161,6 +170,42 @@ values of the column \code{score} (ranging from 0 to 1). In general, a
 score above 0.9 can be considered a good match. If the score falls below
 0.8, the result might be questionable.
 }
+\section{Tokenization}{
+
+When \code{tokenize = TRUE}, street names are tokenized first, that is,
+split into words. Each words is weighted based on its rarity or
+uniqueness within the matched place using inverse document frequency (IDF).
+The street score is the weighted overlap of words. The Jaro-Winkler
+similarity is only used instead for near-identical strings (0.9 or higher).
+Initials such as "A." match any word starting with that letter, but they
+only explain away a word of the candidate and never count as evidence for
+it. Words that exist in the place are only matched exactly, because they
+cannot be misspellings of other words. Misspelled words are matched fuzzily.
+
+Tokenization is superior to character matching in two cases. First, if
+street names consist of abbreviated names. Token matching is able to
+seperate ambiguous tokens from important tokens and can thus focus on the
+relevant parts of a street name. Second, if street names contain additional
+or reordered tokens. This can be the case with messy data, e.g., when
+addresses are recorded by hand.
+
+Tokenization is designed to be opt-in. It is disabled by default because it
+comes with a number of limitations.
+
+\itemize{
+\item{Street scores are overall very similar to scores from string matching
+but are interpeted differently. When tokenization is skipped, street scores
+represent the quality of character matching. When tokenization is performed,
+they represent the quality of word matching. In practice, this difference
+rarely matters.}
+\item{Token matching can be overly confident and match streets with high scores
+despite being false positives.}
+\item{When the place data consists of very few addresses, e.g., in small towns,
+IDF weights can be very noisy. In this case, tokenization can become random
+and potentially harmful.}
+}
+}
+
 \examples{
 \dontrun{
 data(commaddr, package = "bkggeocoder2")

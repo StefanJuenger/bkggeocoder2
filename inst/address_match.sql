@@ -12,6 +12,7 @@ input_norm AS (
         __hn_clean__ AS hn_norm
     FROM __input_tbl__
 ),
+__token_ctes__
 street_match AS (
     SELECT
         input.".iid",
@@ -27,11 +28,12 @@ street_match AS (
         addr.zip_code AS zip_code_output,
         addr.place AS place_output,
         addr.place_slug,
-        jaro_winkler_similarity(input.street_norm, addr.street_norm) AS street_score
+        __street_score__ AS street_score
     FROM input_norm input
     INNER JOIN addr
         ON input.place_slug = addr.place_slug
         AND (__full_places__ OR input.zip_code_matched = addr.zip_code)
+    __token_join__
     QUALIFY ROW_NUMBER() OVER (
         PARTITION BY input.".iid"
         ORDER BY street_score DESC
