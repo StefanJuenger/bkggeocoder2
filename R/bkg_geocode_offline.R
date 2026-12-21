@@ -162,8 +162,9 @@
 #'    represent the quality of character matching. When tokenization is performed,
 #'    they represent the quality of word matching. In practice, this difference
 #'    rarely matters.}
-#'  \item{Token matching can be overly confident and match streets with high scores
-#'    despite being false positives.}
+#'  \item{Tokens need to computed for all streets in a matched place. This is usually
+#'    pretty fast, but could potentially become slower for larger queries or bigger
+#'    places.}
 #'  \item{When the place data consists of very few addresses, e.g., in small towns,
 #'    IDF weights can be very noisy. In this case, tokenization can become random
 #'    and potentially harmful.}
