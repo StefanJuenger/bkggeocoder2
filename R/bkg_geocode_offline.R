@@ -103,6 +103,9 @@
 #' codes. For full control, pass a custom plan created with
 #' \code{\link{bkg_search}} and \code{\link{bkg_tier}}. The tier that
 #' produced each result is recorded in the column \code{match_tier}.
+#' 
+#' You can use \code{\link{bkg_match_place}} to get a feeling of how search
+#' plans work in practice.
 #' @param verbose \code{[logical]}
 #'
 #' Whether to print informative messages and progress bars during the
@@ -266,8 +269,6 @@ bkg_geocode_offline <- function(
   }
   
   # If zip code or place are missing, don't handle them.
-  # TODO: it might be better if the `cols` argument is reworked
-  # to enable zip and place to be left out of the data
   has_zip <- !is_blank(.data[[ac$zip]])
   has_place <- !is_blank(.data[[ac$place]])
   

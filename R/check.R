@@ -14,7 +14,9 @@ check_object <- function(x, cls) {
 }
 
 
-check_vector <- function(x, ptype = NULL, size = NULL) {
+check_vector <- function(x, ptype = NULL, size = NULL, allow_null = FALSE) {
+  if (is.null(x) && allow_null) return()
+  
   obj <- deparse(substitute(x))
   has_ptype <- vapply(
     ptype,

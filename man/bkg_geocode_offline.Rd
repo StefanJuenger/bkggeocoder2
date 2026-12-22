@@ -127,7 +127,10 @@ tier 1 and searches streets within the matched zip code. \code{"place"}
 matches on the place name only and searches the entire place, ignoring zip
 codes. For full control, pass a custom plan created with
 \code{\link{bkg_search}} and \code{\link{bkg_tier}}. The tier that
-produced each result is recorded in the column \code{match_tier}.}
+produced each result is recorded in the column \code{match_tier}.
+
+You can use \code{\link{bkg_match_place}} to get a feeling of how search
+plans work in practice.}
 
 \item{verbose}{\code{[logical]}
 
