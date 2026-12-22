@@ -14,6 +14,8 @@
 #' @param hn_num_decay Score lost per unit of numeric house number distance.
 #' The house number score is the larger of the Jaro-Winkler similarity and
 #' `1 - hn_num_decay * abs(difference)`.
+#' @param tokenize Whether to additionally score streets by IDF-weighted
+#' token overlap, see `street_token_sql()`.
 #' @param con A DuckDB connection object.
 #' @param verbose Whether to print progress.
 #'
@@ -26,6 +28,7 @@ bkg_match_addresses_ddb <- function(
   house_number_penalty = 0.1,
   hn_num_decay = 0.1,
   full_places = FALSE,
+  tokenize = FALSE,
   con,
   verbose = TRUE
 ) {
@@ -52,7 +55,7 @@ bkg_match_addresses_ddb <- function(
     type = "progress_step"
   )
 
-  geocoded <- query_addresses(con, inp, db_path, full_places, hn_num_decay)
+  geocoded <- query_addresses(con, inp, db_path, full_places, hn_num_decay, tokenize)
 
   cli(type = "progress_done")
 
@@ -78,7 +81,14 @@ bkg_match_addresses_ddb <- function(
 
 
 # Runs the two-stage address matching in DuckDB.
-query_addresses <- function(con, inp, db_path, full_places, hn_num_decay) {
+query_addresses <- function(
+  con,
+  inp,
+  db_path,
+  full_places,
+  hn_num_decay,
+  tokenize = FALSE
+) {
   # Only read the parquet files of the relevant places
   paths <- bkg_ga_parquet_glob(db_path, unique(inp$place_slug))
 
@@ -93,6 +103,9 @@ query_addresses <- function(con, inp, db_path, full_places, hn_num_decay) {
       input_tbl = input_tbl,
       full_places = as.character(isTRUE(full_places)),
       hn_num_decay = format(hn_num_decay, scientific = FALSE),
+      token_ctes = if (tokenize) street_token_sql() else "",
+      street_score = street_score_sql(tokenize),
+      token_join = if (tokenize) token_join_sql() else "",
       .open = "__",
       .close = "__"
     )
@@ -106,6 +119,56 @@ query_addresses <- function(con, inp, db_path, full_places, hn_num_decay) {
       }
     )
   })
+}
+
+
+# Token matching (opt-in) ----
+# Streets are split into tokens and weighted by inverse document frequency
+# within the place, so rare words dominate. Details of the score:
+# - Initials (single letters) match any token starting with that letter.
+#   They only explain away a reference token (it is no longer counted
+#   against the candidate), they never count as evidence for it.
+# - Fuzzy token matching only applies to input tokens that do not occur in
+#   the place. A word that exists is not a typo of another word.
+# - Input words that do not occur in the place (districts, "Ecke", ...) start
+#   with a low weight, so they hardly count against the right street.
+# The string similarity only takes over for near-identical strings.
+
+# init_w: weight of single letters, relative to the rarest token.
+# tok_min: minimum similarity for two tokens to match.
+# unseen: relative weight of input tokens not found in the place.
+street_token_sql <- function(
+  init_w = 0.1,
+  tok_min = 0.85,
+  unseen = 0.3
+) {
+  glue::glue(
+    read_file(pkg_file("street_tokens.sql")),
+    tok = nk_tokens("street"),
+    init_w = init_w,
+    tok_min = tok_min,
+    unseen = unseen,
+    .open = "__",
+    .close = "__"
+  )
+}
+
+street_score_sql <- function(tokenize, jw_min = 0.9) {
+  jw <- "jaro_winkler_similarity(input.street_norm, addr.street_norm)"
+  if (!tokenize) return(jw)
+  sprintf(
+    "GREATEST(COALESCE(ts.score, 0), CASE WHEN %s >= %s THEN %s ELSE 0 END)",
+    jw, jw_min, jw
+  )
+}
+
+token_join_sql <- function() {
+  paste(
+    "LEFT JOIN tok_score ts",
+    "ON ts.place_slug = input.place_slug",
+    "AND ts.in_street = input.street_cleaned",
+    "AND ts.ref_street = addr.street"
+  )
 }
 
 

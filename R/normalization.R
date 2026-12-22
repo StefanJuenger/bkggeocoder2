@@ -31,3 +31,21 @@ nk_street <- function(expr) {
   )
   sprintf("regexp_replace(%s, '[^a-z0-9]', '', 'g')", reduced)
 }
+
+# Street tokenization for token-based matching: nk(), expand "str" and
+# split glued suffixes ("frankstrasse" -> "frank strasse"), then split on
+# non-alphanumerics. Returns a SQL list of tokens (may contain '').
+nk_tokens <- function(expr) {
+  expanded <- sprintf(
+    "regexp_replace(%s, '([a-z]?)str\\b', '\\1strasse', 'g')",
+    nk(expr)
+  )
+  split <- sprintf(
+    "regexp_replace(%s, '([a-z])(strasse|weg|platz|allee|gasse)\\b', '\\1 \\2', 'g')",
+    expanded
+  )
+  sprintf(
+    "string_split(trim(regexp_replace(%s, '[^a-z0-9]+', ' ', 'g')), ' ')",
+    split
+  )
+}
